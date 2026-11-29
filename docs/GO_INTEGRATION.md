@@ -5,7 +5,7 @@ The official Go SDK (`packages/go`) supports **Go 1.21+** and uses **only the Go
 ## Installation
 
 ```bash
-go get github.com/xelorra/xelorra-identity-sdk/packages/go
+go get github.com/mrxelorra/xelorra-identity-sdk/packages/go
 ```
 
 ## Complete `net/http` Server Example
@@ -22,7 +22,7 @@ import (
 	"os"
 	"sync"
 
-	xelorra "github.com/xelorra/xelorra-identity-sdk/packages/go"
+	xelorra "github.com/mrxelorra/xelorra-identity-sdk/packages/go"
 )
 
 func main() {

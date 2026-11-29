@@ -201,7 +201,7 @@ url, pkce = client.build_sign_up_url()
 ### 4. Go (`packages/go`)
 
 ```bash
-go get github.com/xelorra/xelorra-identity-sdk/packages/go
+go get github.com/mrxelorra/xelorra-identity-sdk/packages/go
 ```
 
 ```go

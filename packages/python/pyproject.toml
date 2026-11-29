@@ -26,9 +26,9 @@ dev = ["pytest>=8.0"]
 
 [project.urls]
 Homepage = "https://one.xelorra.app"
-Repository = "https://github.com/xelorra/xelorra-identity-sdk"
-Documentation = "https://github.com/xelorra/xelorra-identity-sdk/tree/main/docs"
-Issues = "https://github.com/xelorra/xelorra-identity-sdk/issues"
+Repository = "https://github.com/mrxelorra/xelorra-identity-sdk"
+Documentation = "https://github.com/mrxelorra/xelorra-identity-sdk/tree/main/docs"
+Issues = "https://github.com/mrxelorra/xelorra-identity-sdk/issues"
 
 [tool.setuptools.packages.find]
 include = ["xelorra_identity*"]

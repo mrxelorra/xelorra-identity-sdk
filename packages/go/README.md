@@ -5,7 +5,7 @@ Official Go 1.21+ SDK for **Xelorra Identity** (`https://one.xelorra.app`). Zero
 ## Installation
 
 ```bash
-go get github.com/xelorra/xelorra-identity-sdk/packages/go
+go get github.com/mrxelorra/xelorra-identity-sdk/packages/go
 ```
 
 ## Quick Start
@@ -17,7 +17,7 @@ import (
 	"fmt"
 	"os"
 
-	xelorra "github.com/xelorra/xelorra-identity-sdk/packages/go"
+	xelorra "github.com/mrxelorra/xelorra-identity-sdk/packages/go"
 )
 
 func main() {
