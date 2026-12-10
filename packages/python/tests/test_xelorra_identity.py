@@ -30,10 +30,41 @@ from xelorra_identity import (  # noqa: E402
 
 class XelorraIdentityPythonTest(unittest.TestCase):
     def test_catalog_constants_complete(self) -> None:
+        expected_scopes = sorted([
+            "openid",
+            "profile.read",
+            "email.read",
+            "phone.read",
+            "passport.read",
+            "verification.read",
+            "kyc.status.read",
+            "kyc.assertion.read",
+            "rewards.read",
+            "rewards.write",
+            "wallet.read",
+            "wallet.status.read",
+            "notifications.read",
+            "offline_access",
+        ])
+        expected_events = sorted([
+            "connection.created",
+            "connection.scopes_updated",
+            "connection.revoked",
+            "user.profile.updated",
+            "user.verification.updated",
+            "kyc.status.updated",
+            "kyc.assertion.issued",
+            "passport.token.rotated",
+            "passport.token.revoked",
+            "session.revoked",
+            "webhook.test",
+        ])
         self.assertEqual(len(XELORRA_SCOPES), 14)
         self.assertEqual(len(XELORRA_WEBHOOK_EVENTS), 11)
+        self.assertEqual(sorted(XELORRA_SCOPES.values()), expected_scopes)
+        self.assertEqual(sorted(XELORRA_WEBHOOK_EVENTS.values()), expected_events)
         self.assertEqual(XELORRA_SCOPES["KYC_ASSERTION_READ"], "kyc.assertion.read")
-        self.assertEqual(XELORRA_WEBHOOK_EVENTS["USER_ACCESS_REVOKED"], "user.access_revoked")
+        self.assertEqual(XELORRA_WEBHOOK_EVENTS["CONNECTION_REVOKED"], "connection.revoked")
 
     def test_pkce_s256_unpadded_challenge(self) -> None:
         pair = generate_pkce_pair()
@@ -62,10 +93,17 @@ class XelorraIdentityPythonTest(unittest.TestCase):
         self.assertEqual(q_in["code_challenge"], [sign_in_pkce.code_challenge])
         self.assertNotIn("prompt", q_in)
 
-        sign_up_url, _ = client.build_sign_up_url(login_hint="adaeze.4821")
+        sign_up_url, _ = client.build_sign_up_url(login_hint="username.2026")
         q_up = parse_qs(urlparse(sign_up_url).query)
         self.assertEqual(q_up["prompt"], ["create"])
-        self.assertEqual(q_up["login_hint"], ["adaeze.4821"])
+        self.assertEqual(q_up["login_hint"], ["username.2026"])
+
+        logout_url = client.build_logout_url(
+            post_logout_redirect_uri="https://acme.example.com/signed-out"
+        )
+        parsed_logout = urlparse(logout_url)
+        self.assertEqual(parsed_logout.path, "/oauth/logout")
+        self.assertEqual(parse_qs(parsed_logout.query)["client_id"], ["acme-py-app"])
 
     def test_oauth_flow_kyc_passport_and_xid_check(self) -> None:
         def mock_transport(
@@ -86,26 +124,33 @@ class XelorraIdentityPythonTest(unittest.TestCase):
                         "refresh_token": "xlr_rt_py_1",
                         "token_type": "Bearer",
                         "expires_in": 3600,
-                        "scope": "profile.read kyc.assertion.read",
-                        "xid": "XLR-9284-1039",
+                        "scope": "openid profile.read kyc.assertion.read",
+                        "xid": "username.2026",
                     })
                 return 200, json.dumps({
                     "access_token": "xc_at_py_2",
                     "refresh_token": "xlr_rt_py_2",
                     "token_type": "Bearer",
                     "expires_in": 3600,
-                    "scope": "profile.read kyc.assertion.read",
+                    "scope": "openid profile.read kyc.assertion.read",
                 })
             if url.endswith("/oauth/userinfo"):
-                return 200, json.dumps({"sub": "xapp_py_1", "name": "Adaeze Okafor"})
+                return 200, json.dumps({
+                    "sub": "xapp_py_1",
+                    "xid": "username.2026",
+                    "name": "Verified Member",
+                    "email": "verified@example.com",
+                    "email_verified": False,
+                    "phone_number_verified": False,
+                })
             if url.endswith("/oauth/introspect"):
                 return 200, json.dumps({
                     "active": True,
                     "connected": True,
                     "client_id": "acme-py-app",
                     "sub": "xapp_py_1",
-                    "xid": "XLR-9284-1039",
-                    "scope": "profile.read kyc.assertion.read",
+                    "xid": "username.2026",
+                    "scope": "openid profile.read kyc.assertion.read",
                     "exp": 1900000000,
                 })
             if url.endswith("/api/v1/verify/assertion") and method == "POST":
@@ -117,15 +162,33 @@ class XelorraIdentityPythonTest(unittest.TestCase):
                     "credential_category": "bvn",
                 })
             if url.endswith("/api/v1/public/verify/qr_py_1"):
-                return 200, json.dumps({"valid": True, "xid": "XLR-9284-1039", "verified": True})
+                return 200, json.dumps({
+                    "status": "valid",
+                    "valid": True,
+                    "xid": "username.2026",
+                    "displayName": "Verified Member",
+                    "verified": True,
+                })
+            if url.endswith("/api/v1/public/verify/qr_py_revoked"):
+                return 200, json.dumps({"status": "revoked", "xid": None})
+            if url.endswith("/api/v1/public/verify/qr_py_expired"):
+                return 200, json.dumps({"status": "expired", "valid": False, "xid": None})
+            if url.endswith("/api/v1/public/verify/qr_py_missing"):
+                return 200, json.dumps({"status": "not_found", "xid": None})
             if url.endswith("/api/v1/verify/qr_py_sel"):
                 return 200, json.dumps({
+                    "status": "valid",
                     "valid": True,
-                    "xid": "XLR-9284-1039",
+                    "xid": "username.2026",
                     "sharedFields": ["xid", "verified"],
                 })
-            if "/api/v1/xid/check?username=adaeze" in url:
-                return 200, json.dumps({"available": True})
+            if "/api/v1/xid/check?username=username.2026" in url:
+                return 200, json.dumps({"available": True, "suggestions": []})
+            if "/api/v1/xid/check?username=username" in url:
+                return 200, json.dumps({
+                    "available": False,
+                    "suggestions": ["username.2026", "username.2027"],
+                })
             if url.endswith("/oauth/revoke"):
                 return 200, json.dumps({"revoked": True})
             if url.endswith("/oauth/logout"):
@@ -146,6 +209,11 @@ class XelorraIdentityPythonTest(unittest.TestCase):
 
         user = client.get_userinfo(tokens["access_token"])
         self.assertEqual(user["sub"], "xapp_py_1")
+        self.assertEqual(user["email"], "verified@example.com")
+        self.assertIs(user["email_verified"], False)
+        self.assertIs(user["phone_number_verified"], False)
+        self.assertNotIn("nin_verified", user)
+        self.assertNotIn("bvn_verified", user)
 
         self.assertTrue(client.is_user_connected(tokens["access_token"]))
 
@@ -156,17 +224,41 @@ class XelorraIdentityPythonTest(unittest.TestCase):
         rotated = client.refresh_tokens(tokens["refresh_token"])
         self.assertEqual(rotated["access_token"], "xc_at_py_2")
 
-        self.assertTrue(client.verify_passport_token("qr_py_1")["valid"])
+        valid_passport = client.verify_passport_token("qr_py_1")
+        self.assertEqual(valid_passport["status"], "valid")
+        self.assertTrue(valid_passport["valid"])
+
+        revoked_passport = client.verify_passport_token("qr_py_revoked")
+        self.assertEqual(revoked_passport["status"], "revoked")
+        self.assertIsNone(revoked_passport["xid"])
+        self.assertNotIn("displayName", revoked_passport)
+        self.assertNotIn("valid", revoked_passport)
+
+        expired_passport = client.verify_passport_token("qr_py_expired")
+        self.assertEqual(expired_passport["status"], "expired")
+        self.assertIs(expired_passport["valid"], False)
+        self.assertIsNone(expired_passport["xid"])
+
+        missing_passport = client.verify_passport_token("qr_py_missing")
+        self.assertEqual(missing_passport["status"], "not_found")
+        self.assertIsNone(missing_passport["xid"])
+
         self.assertEqual(
             client.verify_passport_token("qr_py_sel", selective=True)["sharedFields"],
             ["xid", "verified"],
         )
-        self.assertTrue(client.check_xid_availability("adaeze")["available"])
+
+        taken_check = client.check_xid_availability("username")
+        self.assertFalse(taken_check["available"])
+        self.assertEqual(taken_check["suggestions"], ["username.2026", "username.2027"])
+        self.assertTrue(client.check_xid_availability("username.2026")["available"])
 
         self.assertTrue(client.revoke_token(rotated["access_token"])["revoked"])
         self.assertTrue(client.logout(rotated["access_token"])["loggedOut"])
 
-    def test_revocation_and_insufficient_scope_exceptions(self) -> None:
+    def test_revocation_insufficient_scope_and_suspended_assertion_exceptions(self) -> None:
+        from xelorra_identity import XelorraAuthError
+
         def error_transport(
             method: str, url: str, headers: dict[str, str], body: bytes | None
         ) -> tuple[int, str]:
@@ -175,6 +267,11 @@ class XelorraIdentityPythonTest(unittest.TestCase):
                     "error": "access_revoked",
                     "error_description": "User disconnected this app.",
                     "reason": "user_disconnected",
+                })
+            if url.endswith("/api/v1/verify/assertion") and headers.get("Authorization") == "Bearer xc_at_suspended":
+                return 401, json.dumps({
+                    "error": "invalid_token",
+                    "error_description": "Member account is suspended.",
                 })
             return 403, json.dumps({
                 "error": "insufficient_scope",
@@ -188,6 +285,11 @@ class XelorraIdentityPythonTest(unittest.TestCase):
         self.assertEqual(revoked_ctx.exception.reason, "user_disconnected")
         self.assertEqual(revoked_ctx.exception.status, 401)
 
+        with self.assertRaises(XelorraAuthError) as suspended_ctx:
+            client.verify_kyc_assertion("xc_at_suspended")
+        self.assertEqual(suspended_ctx.exception.code, "invalid_token")
+        self.assertEqual(suspended_ctx.exception.status, 401)
+
         with self.assertRaises(XelorraInsufficientScopeError) as scope_ctx:
             client.verify_kyc_assertion("xc_at_basic")
         self.assertEqual(scope_ctx.exception.status, 403)
@@ -197,11 +299,11 @@ class XelorraIdentityPythonTest(unittest.TestCase):
         now = 1764150000
         raw_body = json.dumps({
             "id": "evt_py_1",
-            "type": "user.access_revoked",
+            "type": "connection.revoked",
             "created_at": "2026-11-26T12:00:00Z",
             "client_id": "acme-py-app",
             "data": {
-                "xid": "XLR-9284-1039",
+                "xid": "username.2026",
                 "sub": "xapp_py_1",
                 "client_id": "acme-py-app",
                 "revoked_at": "2026-11-26T12:00:00Z",
@@ -236,7 +338,7 @@ class XelorraIdentityPythonTest(unittest.TestCase):
 
         # parse_webhook_event succeeds on valid input
         event = parse_webhook_event(raw_body, header, secret, now_seconds=now)
-        self.assertEqual(event["type"], "user.access_revoked")
+        self.assertEqual(event["type"], "connection.revoked")
         self.assertEqual(event["data"]["sub"], "xapp_py_1")
 
         # Expired raises XelorraWebhookSignatureError with expired_timestamp

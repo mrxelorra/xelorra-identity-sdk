@@ -69,7 +69,7 @@ def xelorra_webhook(request: HttpRequest) -> JsonResponse:
     except XelorraWebhookSignatureError as exc:
         return JsonResponse({"error": exc.code, "message": str(exc)}, status=401)
 
-    if event["type"] == XELORRA_WEBHOOK_EVENTS["USER_ACCESS_REVOKED"]:
+    if event["type"] == XELORRA_WEBHOOK_EVENTS["CONNECTION_REVOKED"]:
         # Revoke local Django sessions for event["data"]["sub"]
         pass
 

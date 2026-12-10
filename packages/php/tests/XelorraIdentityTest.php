@@ -15,6 +15,44 @@ use Xelorra\Identity\XelorraClient;
 
 final class XelorraIdentityTest extends TestCase
 {
+    public function testCatalogConstantsMatchLockedContract(): void
+    {
+        $expectedScopes = [
+            'openid',
+            'profile.read',
+            'email.read',
+            'phone.read',
+            'passport.read',
+            'verification.read',
+            'kyc.status.read',
+            'kyc.assertion.read',
+            'rewards.read',
+            'rewards.write',
+            'wallet.read',
+            'wallet.status.read',
+            'notifications.read',
+            'offline_access',
+        ];
+        $expectedEvents = [
+            'connection.created',
+            'connection.scopes_updated',
+            'connection.revoked',
+            'user.profile.updated',
+            'user.verification.updated',
+            'kyc.status.updated',
+            'kyc.assertion.issued',
+            'passport.token.rotated',
+            'passport.token.revoked',
+            'session.revoked',
+            'webhook.test',
+        ];
+
+        $this->assertCount(14, Constants::ALL_SCOPES);
+        $this->assertCount(11, Constants::ALL_WEBHOOK_EVENTS);
+        $this->assertSame($expectedScopes, Constants::ALL_SCOPES);
+        $this->assertSame($expectedEvents, Constants::ALL_WEBHOOK_EVENTS);
+    }
+
     public function testPkceGeneratesUnpaddedS256Challenge(): void
     {
         $pkce = Pkce::generate();
@@ -45,11 +83,14 @@ final class XelorraIdentityTest extends TestCase
         $this->assertSame('S256', $signInQuery['code_challenge_method']);
         $this->assertArrayNotHasKey('prompt', $signInQuery);
 
-        $signUp = $client->buildSignUpUrl(['loginHint' => 'adaeze.4821']);
+        $signUp = $client->buildSignUpUrl(['loginHint' => 'username.2026']);
         parse_str((string) parse_url($signUp['url'], PHP_URL_QUERY), $signUpQuery);
 
         $this->assertSame('create', $signUpQuery['prompt']);
-        $this->assertSame('adaeze.4821', $signUpQuery['login_hint']);
+        $this->assertSame('username.2026', $signUpQuery['login_hint']);
+
+        $logoutUrl = $client->buildLogoutUrl('https://acme.example.com/signed-out');
+        $this->assertStringStartsWith('https://one.xelorra.app/oauth/logout?', $logoutUrl);
     }
 
     public function testOAuthLifecycleIntrospectionKycAndPassportVerify(): void
@@ -65,8 +106,8 @@ final class XelorraIdentityTest extends TestCase
                             'refresh_token' => 'xlr_rt_php_1',
                             'token_type' => 'Bearer',
                             'expires_in' => 3600,
-                            'scope' => 'profile.read kyc.assertion.read',
-                            'xid' => 'XLR-9284-1039',
+                            'scope' => 'openid profile.read kyc.assertion.read',
+                            'xid' => 'username.2026',
                         ]),
                     ];
                 }
@@ -77,7 +118,21 @@ final class XelorraIdentityTest extends TestCase
                         'refresh_token' => 'xlr_rt_php_2',
                         'token_type' => 'Bearer',
                         'expires_in' => 3600,
-                        'scope' => 'profile.read kyc.assertion.read',
+                        'scope' => 'openid profile.read kyc.assertion.read',
+                    ]),
+                ];
+            }
+
+            if (str_ends_with($url, '/oauth/userinfo')) {
+                return [
+                    'status' => 200,
+                    'body' => json_encode([
+                        'sub' => 'xapp_php_123',
+                        'xid' => 'username.2026',
+                        'name' => 'Verified Member',
+                        'email' => 'verified@example.com',
+                        'email_verified' => false,
+                        'phone_number_verified' => false,
                     ]),
                 ];
             }
@@ -90,8 +145,8 @@ final class XelorraIdentityTest extends TestCase
                         'connected' => true,
                         'client_id' => 'acme-php-app',
                         'sub' => 'xapp_php_123',
-                        'xid' => 'XLR-9284-1039',
-                        'scope' => 'profile.read kyc.assertion.read',
+                        'xid' => 'username.2026',
+                        'scope' => 'openid profile.read kyc.assertion.read',
                         'exp' => 1900000000,
                     ]),
                 ];
@@ -114,9 +169,41 @@ final class XelorraIdentityTest extends TestCase
                 return [
                     'status' => 200,
                     'body' => json_encode([
+                        'status' => 'valid',
                         'valid' => true,
-                        'xid' => 'XLR-9284-1039',
+                        'xid' => 'username.2026',
+                        'displayName' => 'Verified Member',
                         'verified' => true,
+                    ]),
+                ];
+            }
+
+            if (str_ends_with($url, '/api/v1/public/verify/qr_revoked')) {
+                return [
+                    'status' => 200,
+                    'body' => json_encode([
+                        'status' => 'revoked',
+                        'xid' => null,
+                    ]),
+                ];
+            }
+
+            if (str_contains($url, '/api/v1/xid/check?username=username.2026')) {
+                return [
+                    'status' => 200,
+                    'body' => json_encode([
+                        'available' => true,
+                        'suggestions' => [],
+                    ]),
+                ];
+            }
+
+            if (str_contains($url, '/api/v1/xid/check?username=username')) {
+                return [
+                    'status' => 200,
+                    'body' => json_encode([
+                        'available' => false,
+                        'suggestions' => ['username.2026', 'username.2027'],
                     ]),
                 ];
             }
@@ -137,6 +224,12 @@ final class XelorraIdentityTest extends TestCase
         $tokens = $client->exchangeCodeForTokens('xc_code', 'verifier_12345');
         $this->assertSame('xc_at_php_1', $tokens['access_token']);
 
+        $user = $client->getUserInfo('xc_at_php_1');
+        $this->assertSame('verified@example.com', $user['email']);
+        $this->assertFalse($user['email_verified']);
+        $this->assertFalse($user['phone_number_verified']);
+        $this->assertArrayNotHasKey('nin_verified', $user);
+
         $this->assertTrue($client->isUserConnected('xc_at_php_1'));
 
         $kyc = $client->verifyKycAssertion('xc_at_php_1');
@@ -144,15 +237,27 @@ final class XelorraIdentityTest extends TestCase
         $this->assertSame('government_identity', $kyc['verification_type']);
 
         $passport = $client->verifyPassportToken('qr_123');
+        $this->assertSame('valid', $passport['status']);
         $this->assertTrue($passport['valid']);
+
+        $revokedPassport = $client->verifyPassportToken('qr_revoked');
+        $this->assertSame('revoked', $revokedPassport['status']);
+        $this->assertNull($revokedPassport['xid']);
+        $this->assertArrayNotHasKey('displayName', $revokedPassport);
+        $this->assertArrayNotHasKey('valid', $revokedPassport);
+
+        $xidTaken = $client->checkXidAvailability('username');
+        $this->assertFalse($xidTaken['available']);
+        $this->assertSame(['username.2026', 'username.2027'], $xidTaken['suggestions']);
+        $this->assertTrue($client->checkXidAvailability('username.2026')['available']);
 
         $revoked = $client->revokeToken('xc_at_php_1');
         $this->assertTrue($revoked['revoked']);
     }
 
-    public function testThrowsAccessRevokedAndInsufficientScopeExceptions(): void
+    public function testThrowsAccessRevokedInsufficientScopeAndSuspendedAssertionExceptions(): void
     {
-        $transport = function (string $method, string $url): array {
+        $transport = function (string $method, string $url, array $headers): array {
             if (str_ends_with($url, '/oauth/userinfo')) {
                 return [
                     'status' => 401,
@@ -160,6 +265,15 @@ final class XelorraIdentityTest extends TestCase
                         'error' => 'access_revoked',
                         'error_description' => 'User disconnected app on Xelorra One.',
                         'reason' => 'user_disconnected',
+                    ]),
+                ];
+            }
+            if (str_ends_with($url, '/api/v1/verify/assertion') && ($headers['Authorization'] ?? '') === 'Bearer xc_at_suspended') {
+                return [
+                    'status' => 401,
+                    'body' => json_encode([
+                        'error' => 'invalid_token',
+                        'error_description' => 'Member account is suspended.',
                     ]),
                 ];
             }
@@ -183,6 +297,14 @@ final class XelorraIdentityTest extends TestCase
             $this->assertSame(401, $e->httpStatus);
         }
 
+        try {
+            $client->verifyKycAssertion('xc_at_suspended');
+            $this->fail('Expected XelorraException for suspended account');
+        } catch (\Xelorra\Identity\Exceptions\XelorraException $e) {
+            $this->assertSame('invalid_token', $e->errorCode);
+            $this->assertSame(401, $e->httpStatus);
+        }
+
         $this->expectException(InsufficientScopeException::class);
         $client->verifyKycAssertion('xc_at_basic');
     }
@@ -193,11 +315,11 @@ final class XelorraIdentityTest extends TestCase
         $now = 1764150000;
         $rawBody = json_encode([
             'id' => 'evt_php_1',
-            'type' => Constants::EVENT_USER_ACCESS_REVOKED,
+            'type' => Constants::EVENT_CONNECTION_REVOKED,
             'created_at' => '2026-11-26T12:00:00Z',
             'client_id' => 'acme-php-app',
             'data' => [
-                'xid' => 'XLR-9284-1039',
+                'xid' => 'username.2026',
                 'sub' => 'xapp_php_123',
                 'client_id' => 'acme-php-app',
                 'revoked_at' => '2026-11-26T12:00:00Z',
@@ -223,7 +345,7 @@ final class XelorraIdentityTest extends TestCase
 
         // parseEvent returns decoded array
         $event = Webhook::parseEvent($rawBody, $header, $secret, 300, $now);
-        $this->assertSame('user.access_revoked', $event['type']);
+        $this->assertSame('connection.revoked', $event['type']);
         $this->assertSame('xapp_php_123', $event['data']['sub']);
 
         // Expired throws WebhookSignatureException

@@ -11,26 +11,38 @@ Xelorra One provides zero-authentication, zero-PII endpoints for verifying a mem
 
 Neither endpoint requires an OAuth access token or client secret, and neither endpoint exposes raw sensitive PII (such as NIN, BVN, or government document numbers).
 
-## 2. Example Response
+## 2. Example Responses (HTTP 200)
+
+Valid Digital Passport QR token (`status: "valid"`):
 
 ```json
 {
   "valid": true,
-  "xid": "XLR-9284-1039",
-  "name": "Adaeze Okafor",
+  "status": "valid",
+  "xid": "username.2026",
+  "displayName": "Verified Member",
   "tier": "verified",
-  "status": "active",
   "verified": true,
   "memberSince": "2025-01-15",
   "mode": "selective",
   "expiresAt": "2026-11-26T12:05:00.000Z",
   "checkedAt": "2026-11-26T12:00:00.000Z",
-  "sharedFields": ["xid", "name", "tier", "verified"],
+  "sharedFields": ["xid", "displayName", "tier", "verified"],
   "disclaimer": "Verification reflects live Xelorra One status at check time."
 }
 ```
 
-If the QR token has rotated, expired, or been revoked, `valid` is `false` and `reason` explains why (for example `"expired"` or `"invalid_token"`).
+When a QR token has expired, been revoked (for example, when a member toggles **External QR Verification OFF**), or is unknown, `GET /api/v1/public/verify/:token` still returns HTTP `200` with `status: "expired" | "revoked" | "not_found"`, optional `valid: false`, `xid: null`, and omitted `displayName`:
+
+```json
+{
+  "valid": false,
+  "status": "revoked",
+  "xid": null,
+  "reason": "external_qr_disabled",
+  "checkedAt": "2026-11-26T12:01:00.000Z"
+}
+```
 
 ## 3. SDK Usage Across Stacks
 
@@ -47,8 +59,8 @@ const selective = await verifyPassportToken(scannedQrToken, {
   endpoint: "selective",
 });
 
-if (result.valid && result.verified) {
-  console.log("Verified member:", result.name, result.xid);
+if (result.status === "valid" || result.valid === true) {
+  console.log("Verified member:", result.displayName ?? result.name, result.xid);
 }
 ```
 
@@ -75,12 +87,12 @@ selectiveResult, err := client.VerifyPassportToken(ctx, qrToken, true)
 
 ## 4. Checking Memorable XID Availability (`GET /api/v1/xid/check`)
 
-Use `GET /api/v1/xid/check?username=<handle>` to check whether a memorable XID handle is available and retrieve suggested handles:
+Memorable XIDs use hybrid handles matching `[a-z0-9.]` (for example `username` or `username.2026`). Use `GET /api/v1/xid/check?username=<handle>` to check availability and retrieve `suggestions[]`:
 
 ```ts
 import { checkXidAvailability } from "@xelorra/identity";
 
-const check = await checkXidAvailability("adaeze");
+const check = await checkXidAvailability("username.2026");
 if (!check.available) {
   console.log("Try one of these:", check.suggestions);
 }

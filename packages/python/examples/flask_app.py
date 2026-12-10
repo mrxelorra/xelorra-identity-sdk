@@ -63,7 +63,7 @@ def webhook():
     except XelorraWebhookSignatureError as exc:
         return jsonify({"error": exc.code, "message": str(exc)}), 401
 
-    if event["type"] == XELORRA_WEBHOOK_EVENTS["USER_ACCESS_REVOKED"]:
+    if event["type"] == XELORRA_WEBHOOK_EVENTS["CONNECTION_REVOKED"]:
         # Destroy local session and revoke stored tokens for event["data"]["sub"]
         pass
 

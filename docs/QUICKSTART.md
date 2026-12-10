@@ -80,5 +80,5 @@ console.log("Authenticated user:", user.sub, user.name);
 Before going to production:
 
 1. Configure your webhook URL in **console.one.xelorra.app** and verify `X-Xelorra-Signature` (`t=<ts>,v1=<hex>`). See [Signed Webhooks](./WEBHOOKS.md).
-2. Handle `user.access_revoked` webhooks and `401 access_revoked` responses. See [Two-Way Sync](./TWO_WAY_SYNC.md).
+2. Handle `connection.revoked` webhooks and `401 access_revoked` responses. See [Two-Way Sync](./TWO_WAY_SYNC.md).
 3. Call `POST /oauth/revoke` whenever a user disconnects Xelorra inside your app.

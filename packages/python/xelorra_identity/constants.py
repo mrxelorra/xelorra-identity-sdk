@@ -13,44 +13,45 @@ DEFAULT_SCOPES: tuple[str, ...] = (
     "email.read",
 )
 
-# Complete 14-scope catalog across Levels 1 to 5
+# Complete locked 14-scope catalog on Xelorra One (v1.0.3)
 XELORRA_SCOPES: dict[str, str] = {
-    # Level 1: Basic Identity
+    # Core OIDC & Basic Identity
+    "OPENID": "openid",
     "PROFILE_READ": "profile.read",
     "PASSPORT_READ": "passport.read",
-    "REWARDS_READ": "rewards.read",
-    # Level 2: Contact Identity
+    # Contact Identity
     "EMAIL_READ": "email.read",
     "PHONE_READ": "phone.read",
-    "WALLET_READ": "wallet.read",
-    # Level 3: Extended Identity
-    "ADDRESS_READ": "address.read",
-    "PERSONAL_READ": "personal.read",
-    "LOCATION_READ": "location.read",
-    "ACCOUNT_READ": "account.read",
-    # Level 4: Verified Identity (admin review required)
+    # Verified Identity & Reusable KYC
     "VERIFICATION_READ": "verification.read",
+    "KYC_STATUS_READ": "kyc.status.read",
     "KYC_ASSERTION_READ": "kyc.assertion.read",
-    # Level 5: Restricted Government Identity (admin compliance approval required)
-    "GOV_NIN_VERIFY": "gov.nin.verify",
-    "GOV_BVN_VERIFY": "gov.bvn.verify",
+    # Rewards & Wallet
+    "REWARDS_READ": "rewards.read",
+    "REWARDS_WRITE": "rewards.write",
+    "WALLET_READ": "wallet.read",
+    "WALLET_STATUS_READ": "wallet.status.read",
+    # Notifications & Offline Session
+    "NOTIFICATIONS_READ": "notifications.read",
+    "OFFLINE_ACCESS": "offline_access",
 }
 
-# All 11 signed webhook events emitted by Xelorra One
+# All 11 locked signed webhook events emitted by Xelorra One (v1.0.3)
 XELORRA_WEBHOOK_EVENTS: dict[str, str] = {
-    # Lifecycle
-    "USER_REGISTERED": "user.registered",
-    "USER_UPDATED": "user.updated",
-    "USER_DELETED": "user.deleted",
-    "USER_ACCOUNT_SUSPENDED": "user.account_suspended",
-    # Authentication
-    "USER_LOGIN": "user.login",
-    "USER_LOGOUT": "user.logout",
-    # Verification
-    "USER_EMAIL_VERIFIED": "user.email_verified",
-    "USER_PHONE_VERIFIED": "user.phone_verified",
-    "USER_IDENTITY_VERIFIED": "user.identity_verified",
-    # Consent
-    "USER_PERMISSIONS_UPDATED": "user.permissions_updated",
-    "USER_ACCESS_REVOKED": "user.access_revoked",
+    # Connection lifecycle
+    "CONNECTION_CREATED": "connection.created",
+    "CONNECTION_SCOPES_UPDATED": "connection.scopes_updated",
+    "CONNECTION_REVOKED": "connection.revoked",
+    # User profile & verification
+    "USER_PROFILE_UPDATED": "user.profile.updated",
+    "USER_VERIFICATION_UPDATED": "user.verification.updated",
+    # Reusable KYC
+    "KYC_STATUS_UPDATED": "kyc.status.updated",
+    "KYC_ASSERTION_ISSUED": "kyc.assertion.issued",
+    # Digital Passport QR tokens
+    "PASSPORT_TOKEN_ROTATED": "passport.token.rotated",
+    "PASSPORT_TOKEN_REVOKED": "passport.token.revoked",
+    # Session & Diagnostics
+    "SESSION_REVOKED": "session.revoked",
+    "WEBHOOK_TEST": "webhook.test",
 }

@@ -18,10 +18,10 @@ header('Content-Type: application/json');
 try {
     $event = Webhook::parseEvent($rawBody, $signatureHeader, $signingSecret);
 
-    if ($event['type'] === Constants::EVENT_USER_ACCESS_REVOKED) {
+    if ($event['type'] === Constants::EVENT_CONNECTION_REVOKED) {
         $sub = (string) ($event['data']['sub'] ?? '');
         // Delete local sessions and stored tokens for $sub in your database
-        error_log("Xelorra access revoked for subject: {$sub}");
+        error_log("Xelorra connection revoked for subject: {$sub}");
     }
 
     http_response_code(200);

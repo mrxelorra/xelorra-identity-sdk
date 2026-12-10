@@ -105,7 +105,7 @@ export interface AuthorizeUrlOptions {
   redirectUri?: string;
   /** Optional OIDC `prompt` directive (`"create"`, `"login"`, `"consent"`, or `"none"`). */
   prompt?: XelorraPrompt;
-  /** Optional email, `XLR-XXXX-XXXX`, or memorable XID (`username.4821`) hint. */
+  /** Optional email or memorable XID (`username` or `username.2026`) hint. */
   loginHint?: string;
   /** Additional custom query parameters appended to `/oauth/authorize`. */
   extraParams?: Record<string, string>;
@@ -156,22 +156,33 @@ export interface XelorraKycAssertion {
 export interface XelorraUserClaims {
   /** Pairwise tenant-isolated subject (`xapp_...`) for third-party apps, or `xid` for first-party apps. */
   sub: string;
-  xid?: string;
+  xid?: string | null;
   name?: string;
   given_name?: string;
   family_name?: string;
   picture?: string;
   email?: string;
+  /** Boolean flag; may be `false` until email ownership is proven. */
   email_verified?: boolean;
   phone_number?: string;
+  /** Boolean flag; may be `false` until phone ownership is proven. */
   phone_number_verified?: boolean;
   address?: Record<string, unknown> | string;
   country?: string;
+  /** Optional; may be omitted when the member has not completed NIN/BVN verification. */
   verification_level?: string;
+  /** Optional; may be omitted when the member has not completed NIN/BVN verification. */
   verification_status?: string;
+  /** Optional; may be omitted when the member has not added NIN/BVN. */
+  kyc_status?: string;
+  /** Optional; may be omitted when the member has not added NIN. */
+  nin_verified?: boolean;
+  /** Optional; may be omitted when the member has not added BVN. */
+  bvn_verified?: boolean;
   membership_status?: string;
   tier?: string;
-  kyc_assertion?: XelorraKycAssertion;
+  /** Optional; may be omitted or `null` when the member has not completed Reusable KYC. */
+  kyc_assertion?: XelorraKycAssertion | null;
   [key: string]: unknown;
 }
 
@@ -208,14 +219,27 @@ export interface VerifyPassportTokenOptions extends XelorraPublicRequestOptions 
   endpoint?: "public" | "selective";
 }
 
+/** Canonical verification status returned by `GET /api/v1/public/verify/:token`. */
+export type XelorraPassportVerificationStatus =
+  | "valid"
+  | "expired"
+  | "revoked"
+  | "not_found"
+  | (string & {});
+
 /** Response returned by `GET /api/v1/public/verify/:token` or `GET /api/v1/verify/:token`. */
 export interface XelorraPassportVerificationResult {
-  valid: boolean;
+  /** Optional boolean validity indicator; may be omitted when `status` is used directly. */
+  valid?: boolean;
+  /** Verification status (`"valid" | "expired" | "revoked" | "not_found"`). */
+  status?: XelorraPassportVerificationStatus;
   reason?: string;
-  xid?: string;
-  name?: string;
-  tier?: string;
-  status?: string;
+  /** Member XID when `status === "valid"`; `null` or omitted when `status !== "valid"`. */
+  xid?: string | null;
+  /** Member display name when `status === "valid"`; omitted when `status !== "valid"` (e.g. external QR toggled OFF). */
+  displayName?: string | null;
+  name?: string | null;
+  tier?: string | null;
   verified?: boolean;
   memberSince?: string;
   mode?: string;
@@ -226,16 +250,18 @@ export interface XelorraPassportVerificationResult {
   [key: string]: unknown;
 }
 
-/** Response returned by `GET /api/v1/xid/check?username=<handle>`. */
+/** Response returned by `GET /api/v1/xid/check?username=<handle>` for hybrid memorable handles (`[a-z0-9.]`). */
 export interface XelorraXidAvailabilityResult {
   available: boolean;
+  username?: string;
+  normalized?: string;
   suggestions?: string[];
   reason?: string;
   [key: string]: unknown;
 }
 
-/** Payload delivered with a `user.access_revoked` webhook event. */
-export interface XelorraAccessRevokedEventData {
+/** Payload delivered with `connection.revoked` (and legacy `user.access_revoked`) webhook events. */
+export interface XelorraConnectionRevokedEventData {
   xid: string | null;
   sub: string;
   client_id: string;
@@ -244,8 +270,21 @@ export interface XelorraAccessRevokedEventData {
   [key: string]: unknown;
 }
 
-/** Payload delivered with `user.permissions_updated` webhook events. */
-export interface XelorraPermissionsUpdatedEventData {
+/** Backwards-compatible alias for `XelorraConnectionRevokedEventData`. */
+export type XelorraAccessRevokedEventData = XelorraConnectionRevokedEventData;
+
+/** Payload delivered with `connection.created` webhook events. */
+export interface XelorraConnectionCreatedEventData {
+  xid?: string | null;
+  sub: string;
+  client_id: string;
+  scopes?: string[];
+  connected_at?: string;
+  [key: string]: unknown;
+}
+
+/** Payload delivered with `connection.scopes_updated` (and legacy `user.permissions_updated`) webhook events. */
+export interface XelorraConnectionScopesUpdatedEventData {
   xid?: string | null;
   sub: string;
   client_id: string;
@@ -254,24 +293,44 @@ export interface XelorraPermissionsUpdatedEventData {
   [key: string]: unknown;
 }
 
-/** Payload delivered with `user.account_suspended` webhook events. */
-export interface XelorraAccountSuspendedEventData {
+/** Backwards-compatible alias for `XelorraConnectionScopesUpdatedEventData`. */
+export type XelorraPermissionsUpdatedEventData = XelorraConnectionScopesUpdatedEventData;
+
+/** Payload delivered with `session.revoked` (and legacy `user.account_suspended`) webhook events. */
+export interface XelorraSessionRevokedEventData {
   xid?: string | null;
   sub: string;
   client_id?: string;
+  session_id?: string;
+  revoked_at?: string;
   suspended_at?: string;
   reason?: string;
   [key: string]: unknown;
 }
 
-/** Payload delivered with verification webhook events (`user.email_verified`, `user.phone_verified`, `user.identity_verified`). */
+/** Backwards-compatible alias for `XelorraSessionRevokedEventData`. */
+export type XelorraAccountSuspendedEventData = XelorraSessionRevokedEventData;
+
+/** Payload delivered with verification & KYC webhook events (`user.verification.updated`, `kyc.status.updated`, `kyc.assertion.issued`). */
 export interface XelorraVerificationEventData {
   xid?: string | null;
   sub: string;
   client_id?: string;
   verification_status?: XelorraKycAssertion["verification_status"];
   verification_type?: XelorraKycAssertion["verification_type"];
+  verification_reference?: string | null;
   verified_at?: string;
+  [key: string]: unknown;
+}
+
+/** Payload delivered with Digital Passport QR webhook events (`passport.token.rotated`, `passport.token.revoked`). */
+export interface XelorraPassportTokenEventData {
+  xid?: string | null;
+  sub?: string;
+  token_id?: string;
+  rotated_at?: string;
+  revoked_at?: string;
+  reason?: string;
   [key: string]: unknown;
 }
 
@@ -287,27 +346,97 @@ export interface XelorraWebhookEnvelope<
   data: TData;
 }
 
+export type XelorraConnectionCreatedWebhookEvent = XelorraWebhookEnvelope<
+  "connection.created",
+  XelorraConnectionCreatedEventData
+>;
+
+export type XelorraConnectionScopesUpdatedWebhookEvent = XelorraWebhookEnvelope<
+  "connection.scopes_updated",
+  XelorraConnectionScopesUpdatedEventData
+>;
+
+export type XelorraConnectionRevokedWebhookEvent = XelorraWebhookEnvelope<
+  "connection.revoked",
+  XelorraConnectionRevokedEventData
+>;
+
+export type XelorraUserProfileUpdatedWebhookEvent = XelorraWebhookEnvelope<
+  "user.profile.updated",
+  Record<string, unknown>
+>;
+
+export type XelorraUserVerificationUpdatedWebhookEvent = XelorraWebhookEnvelope<
+  "user.verification.updated",
+  XelorraVerificationEventData
+>;
+
+export type XelorraKycStatusUpdatedWebhookEvent = XelorraWebhookEnvelope<
+  "kyc.status.updated",
+  XelorraVerificationEventData
+>;
+
+export type XelorraKycAssertionIssuedWebhookEvent = XelorraWebhookEnvelope<
+  "kyc.assertion.issued",
+  XelorraVerificationEventData
+>;
+
+export type XelorraPassportTokenRotatedWebhookEvent = XelorraWebhookEnvelope<
+  "passport.token.rotated",
+  XelorraPassportTokenEventData
+>;
+
+export type XelorraPassportTokenRevokedWebhookEvent = XelorraWebhookEnvelope<
+  "passport.token.revoked",
+  XelorraPassportTokenEventData
+>;
+
+export type XelorraSessionRevokedWebhookEvent = XelorraWebhookEnvelope<
+  "session.revoked",
+  XelorraSessionRevokedEventData
+>;
+
+export type XelorraWebhookTestWebhookEvent = XelorraWebhookEnvelope<
+  "webhook.test",
+  Record<string, unknown>
+>;
+
+/** Backwards-compatible union supporting both canonical `connection.revoked` and legacy `user.access_revoked`. */
 export type XelorraAccessRevokedWebhookEvent = XelorraWebhookEnvelope<
-  "user.access_revoked",
-  XelorraAccessRevokedEventData
+  "connection.revoked" | "user.access_revoked",
+  XelorraConnectionRevokedEventData
 >;
 
+/** Backwards-compatible alias supporting both canonical `connection.scopes_updated` and legacy `user.permissions_updated`. */
 export type XelorraPermissionsUpdatedWebhookEvent = XelorraWebhookEnvelope<
-  "user.permissions_updated",
-  XelorraPermissionsUpdatedEventData
+  "connection.scopes_updated" | "user.permissions_updated",
+  XelorraConnectionScopesUpdatedEventData
 >;
 
+/** Backwards-compatible alias for account suspension / session revocation events. */
 export type XelorraAccountSuspendedWebhookEvent = XelorraWebhookEnvelope<
-  "user.account_suspended",
-  XelorraAccountSuspendedEventData
+  "session.revoked" | "user.account_suspended",
+  XelorraSessionRevokedEventData
 >;
 
+/** Backwards-compatible alias for identity verification webhook events. */
 export type XelorraIdentityVerifiedWebhookEvent = XelorraWebhookEnvelope<
-  "user.identity_verified",
+  "user.verification.updated" | "user.identity_verified",
   XelorraVerificationEventData
 >;
 
 export type XelorraWebhookEvent =
+  | XelorraConnectionCreatedWebhookEvent
+  | XelorraConnectionScopesUpdatedWebhookEvent
+  | XelorraConnectionRevokedWebhookEvent
+  | XelorraUserProfileUpdatedWebhookEvent
+  | XelorraUserVerificationUpdatedWebhookEvent
+  | XelorraKycStatusUpdatedWebhookEvent
+  | XelorraKycAssertionIssuedWebhookEvent
+  | XelorraPassportTokenRotatedWebhookEvent
+  | XelorraPassportTokenRevokedWebhookEvent
+  | XelorraSessionRevokedWebhookEvent
+  | XelorraWebhookTestWebhookEvent
   | XelorraAccessRevokedWebhookEvent
   | XelorraPermissionsUpdatedWebhookEvent
   | XelorraAccountSuspendedWebhookEvent

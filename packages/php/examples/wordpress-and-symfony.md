@@ -43,7 +43,7 @@ add_action('rest_api_init', function () {
                 return new \WP_REST_Response(['error' => $e->errorCode], 401);
             }
 
-            if ($event['type'] === Constants::EVENT_USER_ACCESS_REVOKED) {
+            if ($event['type'] === Constants::EVENT_CONNECTION_REVOKED) {
                 $sub = (string) ($event['data']['sub'] ?? '');
                 $users = get_users(['meta_key' => 'xelorra_sub', 'meta_value' => $sub, 'fields' => 'ID']);
                 foreach ($users as $userId) {

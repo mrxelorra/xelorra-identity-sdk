@@ -20,12 +20,12 @@ Integrate OAuth 2.0 + OpenID Connect + PKCE (`S256`), direct new-user sign-up (`
 | --- | --- | --- |
 | OIDC Discovery | `GET /.well-known/openid-configuration` | Public |
 | Public Signing Keys | `GET /.well-known/jwks.json` | Public |
-| Authorize / Sign In / Sign Up | `GET /oauth/authorize` (`code_challenge_method=S256`, optional `prompt=create`) | Browser redirect |
-| Token Exchange & Rotation | `POST /oauth/token` (`authorization_code` / `refresh_token`) | Client credentials + PKCE |
+| Authorize / Sign In / Sign Up | `GET/POST /oauth/authorize` (`code_challenge_method=S256`, optional `prompt=create`) | Browser redirect / form POST |
+| Token Exchange & Rotation | `POST /oauth/token` (`authorization_code` / `refresh_token`, JSON or form-urlencoded) | Client credentials + PKCE |
 | Scoped User Claims | `GET /oauth/userinfo` | `Bearer <access_token>` |
 | Connection Introspection | `POST /oauth/introspect` (also `GET` with Bearer header) | Token + Client credentials |
 | Token Revocation | `POST /oauth/revoke` (RFC 7009) | Token + Client credentials |
-| Session Logout | `POST /oauth/logout` | Optional Bearer token |
+| Session Logout | `GET/POST /oauth/logout` | Browser redirect or optional Bearer token |
 | Reusable KYC Assertion | `POST /api/v1/verify/assertion` | `Bearer <access_token>` (KYC scope) |
 | Public Passport QR Verify | `GET /api/v1/public/verify/:token` | Public (zero PII, logs scan) |
 | Selective Passport Verify | `GET /api/v1/verify/:token` | Public (zero PII) |
@@ -123,7 +123,7 @@ export const GET = createNextAuthRedirectHandler({
 // app/api/webhooks/xelorra/route.ts
 export const POST = createNextWebhookHandler({
   signingSecret: process.env.XELORRA_WEBHOOK_SECRET!,
-  onAccessRevoked: async (event) => {
+  onConnectionRevoked: async (event) => {
     await revokeLocalSessionsForSub(event.data.sub);
   },
 });
@@ -152,7 +152,7 @@ app.post(
   express.raw({ type: "application/json" }),
   createExpressWebhookHandler({
     signingSecret: process.env.XELORRA_WEBHOOK_SECRET!,
-    onAccessRevoked: async (event) => {
+    onConnectionRevoked: async (event) => {
       await destroySessionsBySub(event.data.sub);
     },
   }),
@@ -216,10 +216,10 @@ signUpURL, pkce, _ := client.BuildSignUpURL(nil)
 ## Developer Documentation Index
 
 - **[Quickstart Guide](docs/QUICKSTART.md)**: End-to-end setup from Developer Console (`console.one.xelorra.app`) registration to your first authenticated session.
-- **[Sign Up vs Sign In](docs/SIGNUP_AND_SIGNIN.md)**: Using `prompt=create` for new members, plus how email, system Xelorra ID (`XLR-XXXX-XXXX`), and memorable XID (`username.4821`) sign-in work.
-- **[Two-Way Connection Sync](docs/TWO_WAY_SYNC.md)**: Combining `user.access_revoked` webhooks, `POST /oauth/introspect`, `401 access_revoked` handling, and `POST /oauth/revoke`.
-- **[Scopes & Reusable KYC](docs/SCOPES_AND_KYC.md)**: All 14 scopes across Levels 1 to 5, pairwise `sub` isolation, NDPA consent withdrawal, and `POST /api/v1/verify/assertion`.
-- **[Signed Webhooks](docs/WEBHOOKS.md)**: All 11 webhook events, `t=<ts>,v1=<hex>` signature verification in Node.js, PHP, Python, and Go, and replay protection.
+- **[Sign Up vs Sign In](docs/SIGNUP_AND_SIGNIN.md)**: Using `prompt=create` for new members, plus how email and hybrid memorable XID (`username` or `username.2026`) sign-in work.
+- **[Two-Way Connection Sync](docs/TWO_WAY_SYNC.md)**: Combining `connection.revoked` webhooks, `POST /oauth/introspect`, `401 access_revoked` handling, and `POST /oauth/revoke`.
+- **[Scopes & Reusable KYC](docs/SCOPES_AND_KYC.md)**: All 14 locked v1.0.3 scopes, pairwise `sub` isolation, NDPA consent withdrawal, and `POST /api/v1/verify/assertion`.
+- **[Signed Webhooks](docs/WEBHOOKS.md)**: All 11 locked v1.0.3 webhook events, `t=<ts>,v1=<hex>` signature verification in Node.js, PHP, Python, and Go, and replay protection.
 - **[Digital Passport QR Verification](docs/PASSPORT_VERIFICATION.md)**: Zero-auth, zero-PII verification via `/api/v1/public/verify/:token` and `/api/v1/verify/:token`, plus memorable XID availability checks.
 - **[PHP Integration Guide](docs/PHP_INTEGRATION.md)**: Vanilla PHP, Laravel, WordPress, and Symfony.
 - **[Python Integration Guide](docs/PYTHON_INTEGRATION.md)**: FastAPI, Django, and Flask.

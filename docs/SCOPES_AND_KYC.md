@@ -6,20 +6,22 @@ Xelorra One enforces strict least-privilege data minimization across **5 permiss
 
 | Level | Category | Scope | Admin Review Required | Purpose / Claims Returned |
 | --- | --- | --- | --- | --- |
-| **1** | Basic Identity | `profile.read` | No | Display name, given/family name, avatar. |
+| **1** | OpenID / Basic Identity | `openid` | No | OpenID Connect authentication (`sub` subject identifier). |
+| **1** | Basic Identity | `profile.read` | No | Display name, given/family name, avatar, and public memorable XID. |
 | **1** | Basic Identity | `passport.read` | No | Digital Passport tier, standing, and membership status. |
 | **1** | Basic Identity | `rewards.read` | No | Ecosystem rewards balance and loyalty standing. |
-| **2** | Contact Identity | `email.read` | No | Primary email address and `email_verified` flag. |
-| **2** | Contact Identity | `phone.read` | No | Phone number and `phone_number_verified` flag. |
-| **2** | Contact Identity | `wallet.read` | No | Linked Xelorra wallet metadata. |
-| **3** | Extended Identity | `address.read` | No | Residential or mailing address claims. |
-| **3** | Extended Identity | `personal.read` | No | Extended demographic profile attributes. |
-| **3** | Extended Identity | `location.read` | No | Country, state/region, and timezone attributes. |
-| **3** | Extended Identity | `account.read` | No | Account status, member creation date, and security metadata. |
-| **4** | Verified Identity | `verification.read` | **Yes (Admin Review)** | Member identity verification level and status. |
+| **2** | Contact Identity | `email.read` | No | Primary email address and `email_verified` boolean (`false` until proven). |
+| **2** | Contact Identity | `phone.read` | No | Phone number and `phone_number_verified` boolean (`false` until proven). |
+| **2** | Ecosystem | `wallet.read` | No | Linked Xelorra wallet metadata. |
+| **2** | Ecosystem | `wallet.status.read` | No | Read-only wallet activation and eligibility status. |
+| **2** | Ecosystem | `notifications.read` | No | Read member notification preferences and delivery status. |
+| **3** | Ecosystem Write | `rewards.write` | **Yes (Admin Review)** | Award or redeem ecosystem loyalty points on behalf of the member. |
+| **3** | Session | `offline_access` | No | Issue rotating `refresh_token` grants for offline session continuity. |
+| **4** | Verified Identity | `verification.read` | **Yes (Admin Review)** | Member identity verification level and status (NIN/BVN fields omitted when not added). |
+| **4** | Verified Identity | `kyc.status.read` | **Yes (Admin Review)** | High-level KYC verification status without disclosing raw government IDs. |
 | **4** | Verified Identity | `kyc.assertion.read` | **Yes (Admin Review)** | Reusable KYC minimum-disclosure assertion via `POST /api/v1/verify/assertion`. |
-| **5** | Restricted Government Identity | `gov.nin.verify` | **Yes (Compliance Approval)** | NIN verification assertion status (never raw NIN). |
-| **5** | Restricted Government Identity | `gov.bvn.verify` | **Yes (Compliance Approval)** | BVN verification assertion status (never raw BVN). |
+
+> **Userinfo Boolean & Optional Field Behavior (`GET /oauth/userinfo`)**: `email_verified` and `phone_number_verified` are always booleans and may be `false` until the member completes verification. KYC/government verification fields (`nin_verified`, `bvn_verified`, `kyc_status`, `kyc_assertion`) are optional and omitted when a member has not added NIN/BVN.
 
 ## Pairwise Subject (`sub`) Isolation
 
@@ -33,8 +35,8 @@ To prevent cross-app tracking across unrelated partner services:
 
 Members can modify granted scopes or revoke consent at any time in Xelorra One:
 
-- **Scope narrowing**: Xelorra One emits a `user.permissions_updated` webhook and immediately stops returning removed claims from `GET /oauth/userinfo`.
-- **Full revocation**: Xelorra One invalidates active access and refresh tokens, returns `401 access_revoked` on protected calls, returns `{ active: false, connected: false, reason: "access_revoked" }` from `POST /oauth/introspect`, and emits a `user.access_revoked` webhook.
+- **Scope narrowing**: Xelorra One emits a `connection.scopes_updated` webhook and immediately stops returning removed claims from `GET /oauth/userinfo`.
+- **Full revocation**: Xelorra One invalidates active access and refresh tokens, returns `401 access_revoked` on protected calls, returns `{ active: false, connected: false, reason: "access_revoked" }` from `POST /oauth/introspect`, and emits a `connection.revoked` webhook.
 
 ## Reusable KYC Minimum-Disclosure Assertion API
 
@@ -44,9 +46,8 @@ Instead of collecting, storing, and securing sensitive government ID documents y
 
 The token must hold **at least one** of:
 - `kyc.assertion.read`
+- `kyc.status.read`
 - `verification.read`
-- `gov.nin.verify`
-- `gov.bvn.verify`
 
 ### Response Schema (HTTP 200)
 
@@ -115,5 +116,6 @@ if err == nil && assertion.VerificationStatus == "verified" {
 
 ### Error Responses
 
-- `401 invalid_token` or `401 access_revoked`: Token is invalid, expired, or disconnected.
-- `403 insufficient_scope`: Token lacks any of the four authorized KYC scopes.
+- `401 invalid_token`: Token is malformed, expired, unknown, or the underlying member account has been suspended (`XelorraAuthError` / `XelorraException`).
+- `401 access_revoked`: Connection was disconnected by the member (`XelorraAccessRevokedError`).
+- `403 insufficient_scope`: Token lacks any of the authorized KYC scopes (`kyc.assertion.read`, `kyc.status.read`, `verification.read`).

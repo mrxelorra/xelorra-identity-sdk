@@ -3,6 +3,7 @@ import { XelorraAuthError, XelorraWebhookSignatureError } from "./errors.js";
 import { createDisconnectGuard } from "./sync.js";
 import type {
   XelorraAccessRevokedWebhookEvent,
+  XelorraConnectionRevokedWebhookEvent,
   XelorraIntrospectionResult,
   XelorraTokenSet,
   XelorraUserClaims,
@@ -199,7 +200,15 @@ export interface ExpressWebhookHandlerOptions<
   webhookSecret?: string;
   /** Maximum timestamp skew in seconds (defaults to `300`). */
   toleranceSeconds?: number;
-  /** Called for `user.access_revoked` events after signature verification succeeds. */
+  /** Called for `connection.revoked` events after signature verification succeeds. */
+  onConnectionRevoked?: (
+    event: XelorraConnectionRevokedWebhookEvent,
+    req: TReq,
+  ) => void | Promise<void>;
+  /**
+   * Called for `connection.revoked` (and legacy `user.access_revoked`) events
+   * after signature verification succeeds.
+   */
   onAccessRevoked?: (
     event: XelorraAccessRevokedWebhookEvent,
     req: TReq,
@@ -245,7 +254,13 @@ export function createExpressWebhookHandler<
         toleranceSeconds: options.toleranceSeconds,
       });
 
-      if (event.type === "user.access_revoked" && options.onAccessRevoked) {
+      if (event.type === "connection.revoked" && options.onConnectionRevoked) {
+        await options.onConnectionRevoked(event as XelorraConnectionRevokedWebhookEvent, req);
+      }
+      if (
+        (event.type === "connection.revoked" || event.type === "user.access_revoked") &&
+        options.onAccessRevoked
+      ) {
         await options.onAccessRevoked(event as XelorraAccessRevokedWebhookEvent, req);
       }
       if (options.onEvent) {

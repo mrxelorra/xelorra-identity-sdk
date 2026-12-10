@@ -9,7 +9,7 @@ curl -s https://one.xelorra.app/.well-known/openid-configuration | jq
 curl -s https://one.xelorra.app/.well-known/jwks.json | jq
 ```
 
-## 2. Authorization URL (Browser Redirect)
+## 2. Authorization URL (`GET/POST /oauth/authorize`)
 
 ```text
 # Sign In (returning members)
@@ -70,7 +70,7 @@ curl -s -X POST https://one.xelorra.app/oauth/introspect \
 
 `GET /oauth/introspect` with `Authorization: Bearer ACCESS_TOKEN` is also supported.
 
-## 7. Revoke Token & Logout (`POST /oauth/revoke`, `POST /oauth/logout`)
+## 7. Revoke Token & Logout (`POST /oauth/revoke`, `GET/POST /oauth/logout`)
 
 ```bash
 curl -s -X POST https://one.xelorra.app/oauth/revoke \
@@ -83,6 +83,9 @@ curl -s -X POST https://one.xelorra.app/oauth/revoke \
 
 curl -s -X POST https://one.xelorra.app/oauth/logout \
   -H "Authorization: Bearer ACCESS_TOKEN"
+
+# Browser redirect logout (GET /oauth/logout)
+# https://one.xelorra.app/oauth/logout?post_logout_redirect_uri=https%3A%2F%2Fyour-app.com
 ```
 
 ## 8. Reusable KYC Minimum-Disclosure Assertion (`POST /api/v1/verify/assertion`)
@@ -103,8 +106,8 @@ curl -s https://one.xelorra.app/api/v1/public/verify/PASSPORT_QR_TOKEN
 # Selective-disclosure verifier
 curl -s https://one.xelorra.app/api/v1/verify/PASSPORT_QR_TOKEN
 
-# Memorable XID handle availability check
-curl -s "https://one.xelorra.app/api/v1/xid/check?username=adaeze"
+# Memorable XID handle availability check ([a-z0-9.], e.g. username or username.2026)
+curl -s "https://one.xelorra.app/api/v1/xid/check?username=username.2026"
 ```
 
 ## 10. Verifying Webhook Signatures in Any Language

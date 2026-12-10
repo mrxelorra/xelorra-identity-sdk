@@ -32,6 +32,23 @@ func TestGeneratePKCE(t *testing.T) {
 	}
 }
 
+func TestCatalogConstantsMatchLockedContract(t *testing.T) {
+	scopes := AllScopes()
+	if len(scopes) != 14 {
+		t.Fatalf("expected 14 scopes, got %d", len(scopes))
+	}
+	events := AllWebhookEvents()
+	if len(events) != 11 {
+		t.Fatalf("expected 11 webhook events, got %d", len(events))
+	}
+	if ScopeOpenID != "openid" || ScopeOfflineAccess != "offline_access" || ScopeKYCStatusRead != "kyc.status.read" {
+		t.Fatal("missing canonical v1.0.3 scopes")
+	}
+	if EventConnectionRevoked != "connection.revoked" || EventWebhookTest != "webhook.test" {
+		t.Fatal("missing canonical v1.0.3 webhook events")
+	}
+}
+
 func TestBuildSignInAndSignUpURLs(t *testing.T) {
 	client, err := NewClient(ClientConfig{
 		ClientID:    "acme-go-app",
@@ -57,7 +74,7 @@ func TestBuildSignInAndSignUpURLs(t *testing.T) {
 		t.Fatal("sign-in URL should not set prompt")
 	}
 
-	signUpURL, _, err := client.BuildSignUpURL(&AuthorizeOptions{LoginHint: "adaeze.4821"})
+	signUpURL, _, err := client.BuildSignUpURL(&AuthorizeOptions{LoginHint: "username.2026"})
 	if err != nil {
 		t.Fatalf("BuildSignUpURL failed: %v", err)
 	}
@@ -65,8 +82,14 @@ func TestBuildSignInAndSignUpURLs(t *testing.T) {
 	if parsedUp.Query().Get("prompt") != "create" {
 		t.Fatalf("expected prompt=create, got %s", parsedUp.Query().Get("prompt"))
 	}
-	if parsedUp.Query().Get("login_hint") != "adaeze.4821" {
+	if parsedUp.Query().Get("login_hint") != "username.2026" {
 		t.Fatal("expected login_hint to be preserved")
+	}
+
+	logoutURL := client.BuildLogoutURL("https://acme.example.com/signed-out", "")
+	parsedLogout, _ := url.Parse(logoutURL)
+	if parsedLogout.Path != "/oauth/logout" || parsedLogout.Query().Get("client_id") != "acme-go-app" {
+		t.Fatalf("unexpected logout URL: %s", logoutURL)
 	}
 }
 
@@ -83,8 +106,8 @@ func TestClientEndpointsAndErrors(t *testing.T) {
 					"refresh_token": "xlr_rt_go_1",
 					"token_type":    "Bearer",
 					"expires_in":    3600,
-					"scope":         "profile.read kyc.assertion.read",
-					"xid":           "XLR-9284-1039",
+					"scope":         "openid profile.read kyc.assertion.read",
+					"xid":           "username.2026",
 				})
 				return
 			}
@@ -93,7 +116,7 @@ func TestClientEndpointsAndErrors(t *testing.T) {
 				"refresh_token": "xlr_rt_go_2",
 				"token_type":    "Bearer",
 				"expires_in":    3600,
-				"scope":         "profile.read kyc.assertion.read",
+				"scope":         "openid profile.read kyc.assertion.read",
 			})
 		case "/oauth/userinfo":
 			if r.Header.Get("Authorization") == "Bearer xc_at_revoked" {
@@ -105,7 +128,14 @@ func TestClientEndpointsAndErrors(t *testing.T) {
 				})
 				return
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"sub": "xapp_go_1", "name": "Adaeze Okafor"})
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"sub":                   "xapp_go_1",
+				"xid":                   "username.2026",
+				"name":                  "Verified Member",
+				"email":                 "verified@example.com",
+				"email_verified":        false,
+				"phone_number_verified": false,
+			})
 		case "/oauth/introspect":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"active":    true,
@@ -120,6 +150,14 @@ func TestClientEndpointsAndErrors(t *testing.T) {
 				w.WriteHeader(http.StatusMethodNotAllowed)
 				return
 			}
+			if r.Header.Get("Authorization") == "Bearer xc_at_suspended" {
+				w.WriteHeader(http.StatusUnauthorized)
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"error":             "invalid_token",
+					"error_description": "Member account is suspended.",
+				})
+				return
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"verification_status":    "verified",
 				"verification_type":      "government_identity",
@@ -129,9 +167,28 @@ func TestClientEndpointsAndErrors(t *testing.T) {
 			})
 		case "/api/v1/public/verify/qr_go_1":
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"valid":    true,
-				"xid":      "XLR-9284-1039",
-				"verified": true,
+				"status":      "valid",
+				"valid":       true,
+				"xid":         "username.2026",
+				"displayName": "Verified Member",
+				"verified":    true,
+			})
+		case "/api/v1/public/verify/qr_go_revoked":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status": "revoked",
+				"xid":    nil,
+			})
+		case "/api/v1/xid/check":
+			if r.URL.Query().Get("username") == "username.2026" {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"available":   true,
+					"suggestions": []string{},
+				})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"available":   false,
+				"suggestions": []string{"username.2026", "username.2027"},
 			})
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -154,6 +211,11 @@ func TestClientEndpointsAndErrors(t *testing.T) {
 		t.Fatalf("ExchangeCode failed: %v", err)
 	}
 
+	user, err := client.GetUserInfo(ctx, tokens.AccessToken)
+	if err != nil || user["email"] != "verified@example.com" || user["email_verified"] != false || user["phone_number_verified"] != false {
+		t.Fatalf("GetUserInfo unexpected payload: %v %v", user, err)
+	}
+
 	connected, err := client.IsUserConnected(ctx, tokens.AccessToken)
 	if err != nil || !connected {
 		t.Fatalf("IsUserConnected failed: %v", err)
@@ -164,9 +226,32 @@ func TestClientEndpointsAndErrors(t *testing.T) {
 		t.Fatalf("VerifyKYCAssertion failed: %v", err)
 	}
 
+	if _, err := client.VerifyKYCAssertion(ctx, "xc_at_suspended"); err == nil {
+		t.Fatal("expected invalid_token error for suspended account")
+	} else {
+		var apiErr *Error
+		if !errors.As(err, &apiErr) || apiErr.Code != "invalid_token" || apiErr.Status != 401 {
+			t.Fatalf("expected 401 invalid_token Error, got %v", err)
+		}
+	}
+
 	passport, err := client.VerifyPassportToken(ctx, "qr_go_1", false)
-	if err != nil || !passport.Valid {
+	if err != nil || !passport.IsValid() || passport.DisplayName != "Verified Member" {
 		t.Fatalf("VerifyPassportToken failed: %v", err)
+	}
+
+	revokedPassport, err := client.VerifyPassportToken(ctx, "qr_go_revoked", false)
+	if err != nil || revokedPassport.Status != "revoked" || revokedPassport.IsValid() || revokedPassport.XID != "" || revokedPassport.DisplayName != "" {
+		t.Fatalf("unexpected revoked passport result: %+v err=%v", revokedPassport, err)
+	}
+
+	xidTaken, err := client.CheckXIDAvailability(ctx, "username")
+	if err != nil || xidTaken.Available || len(xidTaken.Suggestions) != 2 {
+		t.Fatalf("CheckXIDAvailability(username) failed: %+v err=%v", xidTaken, err)
+	}
+	xidFree, err := client.CheckXIDAvailability(ctx, "username.2026")
+	if err != nil || !xidFree.Available {
+		t.Fatalf("CheckXIDAvailability(username.2026) failed: %+v err=%v", xidFree, err)
 	}
 
 	if _, err := client.GetUserInfo(ctx, "xc_at_revoked"); err == nil {
@@ -182,7 +267,7 @@ func TestClientEndpointsAndErrors(t *testing.T) {
 func TestWebhookVerification(t *testing.T) {
 	secret := "whsec_go_secret_12345"
 	now := int64(1764150000)
-	rawBody := []byte(`{"id":"evt_go_1","type":"user.access_revoked","created_at":"2026-11-26T12:00:00Z","client_id":"acme-go-app","data":{"sub":"xapp_go_1","xid":"XLR-9284-1039","client_id":"acme-go-app","revoked_at":"2026-11-26T12:00:00Z","reason":"user_disconnected"}}`)
+	rawBody := []byte(`{"id":"evt_go_1","type":"connection.revoked","created_at":"2026-11-26T12:00:00Z","client_id":"acme-go-app","data":{"sub":"xapp_go_1","xid":"username.2026","client_id":"acme-go-app","revoked_at":"2026-11-26T12:00:00Z","reason":"user_disconnected"}}`)
 
 	header, err := CreateWebhookSignatureHeader(rawBody, secret, now)
 	if err != nil {
@@ -209,7 +294,7 @@ func TestWebhookVerification(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseWebhookEventAt failed: %v", err)
 	}
-	if evt.Type != EventUserAccessRevoked {
-		t.Fatalf("expected %s, got %s", EventUserAccessRevoked, evt.Type)
+	if evt.Type != EventConnectionRevoked {
+		t.Fatalf("expected %s, got %s", EventConnectionRevoked, evt.Type)
 	}
 }

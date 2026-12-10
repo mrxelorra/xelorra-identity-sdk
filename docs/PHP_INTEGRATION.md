@@ -18,7 +18,7 @@ Complete working scripts are available in `packages/php/examples/vanilla/`:
 - `callback.php`: Verifies `state` with `hash_equals()`, exchanges the code, and loads `/oauth/userinfo`.
 - `dashboard.php`: Guards routes using `isUserConnected()` (`POST /oauth/introspect`) and catches `AccessRevokedException`.
 - `disconnect.php`: Calls `revokeToken()` (`POST /oauth/revoke`) and destroys the local PHP session.
-- `webhook.php`: Reads raw bytes from `php://input`, verifies `X-Xelorra-Signature` (`t=<ts>,v1=<hex>`), and handles `user.access_revoked`.
+- `webhook.php`: Reads raw bytes from `php://input`, verifies `X-Xelorra-Signature` (`t=<ts>,v1=<hex>`), and handles `connection.revoked`.
 
 ## 2. Laravel 10 / 11
 

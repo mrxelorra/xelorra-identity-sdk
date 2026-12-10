@@ -66,12 +66,13 @@ type KYCAssertion struct {
 
 // PassportVerificationResult represents the public zero-PII QR verification response.
 type PassportVerificationResult struct {
-	Valid        bool     `json:"valid"`
+	Valid        bool     `json:"valid,omitempty"`
+	Status       string   `json:"status,omitempty"`
 	Reason       string   `json:"reason,omitempty"`
 	XID          string   `json:"xid,omitempty"`
+	DisplayName  string   `json:"displayName,omitempty"`
 	Name         string   `json:"name,omitempty"`
 	Tier         string   `json:"tier,omitempty"`
-	Status       string   `json:"status,omitempty"`
 	Verified     bool     `json:"verified,omitempty"`
 	MemberSince  string   `json:"memberSince,omitempty"`
 	Mode         string   `json:"mode,omitempty"`
@@ -79,6 +80,14 @@ type PassportVerificationResult struct {
 	CheckedAt    string   `json:"checkedAt,omitempty"`
 	SharedFields []string `json:"sharedFields,omitempty"`
 	Disclaimer   string   `json:"disclaimer,omitempty"`
+}
+
+// IsValid returns true when either Valid is true or Status equals "valid".
+func (r *PassportVerificationResult) IsValid() bool {
+	if r == nil {
+		return false
+	}
+	return r.Valid || r.Status == "valid"
 }
 
 // XIDAvailabilityResult represents GET /api/v1/xid/check?username=<handle>.
@@ -410,6 +419,19 @@ func (c *Client) Logout(ctx context.Context, accessToken string) (*LogoutResult,
 	return &out, nil
 }
 
+// BuildLogoutURL builds a browser logout URL targeting GET /oauth/logout.
+func (c *Client) BuildLogoutURL(postLogoutRedirectURI, state string) string {
+	q := url.Values{}
+	q.Set("client_id", c.ClientID)
+	if strings.TrimSpace(postLogoutRedirectURI) != "" {
+		q.Set("post_logout_redirect_uri", strings.TrimSpace(postLogoutRedirectURI))
+	}
+	if strings.TrimSpace(state) != "" {
+		q.Set("state", strings.TrimSpace(state))
+	}
+	return c.Issuer + "/oauth/logout?" + q.Encode()
+}
+
 // VerifyKYCAssertion calls POST /api/v1/verify/assertion for minimum-disclosure KYC status.
 func (c *Client) VerifyKYCAssertion(ctx context.Context, accessToken string) (*KYCAssertion, error) {
 	if strings.TrimSpace(accessToken) == "" {
@@ -512,7 +534,9 @@ func (c *Client) doJSON(
 	_ = json.Unmarshal(raw, &details)
 
 	if allowPassportPayload {
-		if _, hasValid := details["valid"]; hasValid && dest != nil {
+		_, hasValid := details["valid"]
+		_, hasStatus := details["status"]
+		if (hasValid || hasStatus) && dest != nil {
 			return json.Unmarshal(raw, dest)
 		}
 	}

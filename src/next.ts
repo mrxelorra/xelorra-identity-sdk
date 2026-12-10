@@ -5,6 +5,7 @@ import type {
   AuthorizeUrlOptions,
   PkcePair,
   XelorraAccessRevokedWebhookEvent,
+  XelorraConnectionRevokedWebhookEvent,
   XelorraIntrospectionResult,
   XelorraTokenSet,
   XelorraUserClaims,
@@ -196,7 +197,12 @@ export interface NextWebhookHandlerOptions {
   webhookSecret?: string;
   /** Maximum timestamp skew in seconds (defaults to `300`). */
   toleranceSeconds?: number;
-  /** Called for verified `user.access_revoked` events. */
+  /** Called for verified `connection.revoked` events. */
+  onConnectionRevoked?: (
+    event: XelorraConnectionRevokedWebhookEvent,
+    request: Request,
+  ) => void | Promise<void>;
+  /** Called for verified `connection.revoked` (and legacy `user.access_revoked`) events. */
   onAccessRevoked?: (
     event: XelorraAccessRevokedWebhookEvent,
     request: Request,
@@ -228,7 +234,16 @@ export function createNextWebhookHandler(
         toleranceSeconds: options.toleranceSeconds,
       });
 
-      if (event.type === "user.access_revoked" && options.onAccessRevoked) {
+      if (event.type === "connection.revoked" && options.onConnectionRevoked) {
+        await options.onConnectionRevoked(
+          event as XelorraConnectionRevokedWebhookEvent,
+          request,
+        );
+      }
+      if (
+        (event.type === "connection.revoked" || event.type === "user.access_revoked") &&
+        options.onAccessRevoked
+      ) {
         await options.onAccessRevoked(event as XelorraAccessRevokedWebhookEvent, request);
       }
       if (options.onEvent) {

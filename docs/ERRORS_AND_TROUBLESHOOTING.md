@@ -10,9 +10,9 @@ This reference covers every HTTP status code returned by `https://one.xelorra.ap
 | `400` | `invalid_grant` | Expired/already-used authorization code, wrong `code_verifier`, or replayed refresh token (family reuse triggered). | Restart the authorization flow with a fresh PKCE pair. |
 | `400` | `unsupported_grant_type` | `grant_type` is not `authorization_code` or `refresh_token`. | Pass a supported `grant_type` to `POST /oauth/token`. |
 | `401` | `invalid_client` | Wrong `client_id` or `client_secret`. | Confirm server env vars match **console.one.xelorra.app**. |
-| `401` | `invalid_token` | Access token is malformed, expired, or unknown. | Attempt a single refresh with `refreshTokens()`, or re-authenticate. |
-| `401` | `access_revoked` | Member disconnected your app in Xelorra One or account was suspended. | Immediately clear local session and prompt user to reconnect. |
-| `403` | `insufficient_scope` | Access token lacks a required scope (for example calling `POST /api/v1/verify/assertion` without `kyc.assertion.read`, `verification.read`, `gov.nin.verify`, or `gov.bvn.verify`). | Re-authorize requesting the needed scope (ensure Level 4/5 scopes are approved in Console). |
+| `401` | `invalid_token` | Access token is malformed, expired, unknown, or the member account is suspended (including on `POST /api/v1/verify/assertion`). | Attempt a single refresh with `refreshTokens()`, or clear the local session and re-authenticate. |
+| `401` | `access_revoked` | Member disconnected your app in Xelorra One or connection was revoked. | Immediately clear local session and prompt user to reconnect. |
+| `403` | `insufficient_scope` | Access token lacks a required scope (for example calling `POST /api/v1/verify/assertion` without `kyc.assertion.read`, `kyc.status.read`, or `verification.read`). | Re-authorize requesting the needed scope (ensure Level 4 scopes are approved in Console). |
 | `404` | `not_found` | Invalid endpoint path or unknown Passport QR token. | Check `issuer` / `baseUrl` has no extra path segment and confirm token validity. |
 | `409` | `conflict` | Resource state conflict (for example duplicate registration or already-linked identifier). | Surface a clear message and guide the user to sign in instead. |
 | `429` | `rate_limited` | Request rate limit exceeded. | Respect `Retry-After` header and apply exponential backoff with jitter. |

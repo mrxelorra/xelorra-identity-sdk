@@ -336,6 +336,21 @@ class XelorraClient
     }
 
     /**
+     * Builds a browser logout URL targeting GET /oauth/logout.
+     */
+    public function buildLogoutUrl(?string $postLogoutRedirectUri = null, ?string $state = null): string
+    {
+        $params = ['client_id' => $this->clientId];
+        if ($postLogoutRedirectUri !== null && trim($postLogoutRedirectUri) !== '') {
+            $params['post_logout_redirect_uri'] = trim($postLogoutRedirectUri);
+        }
+        if ($state !== null && trim($state) !== '') {
+            $params['state'] = trim($state);
+        }
+        return $this->issuer . '/oauth/logout?' . http_build_query($params, '', '&', PHP_QUERY_RFC3986);
+    }
+
+    /**
      * Retrieves a minimum-disclosure Reusable KYC assertion via POST /api/v1/verify/assertion.
      *
      * @return array<string, mixed>
@@ -451,7 +466,7 @@ class XelorraClient
             return $decoded;
         }
 
-        if ($allowInvalidPassportResponse && array_key_exists('valid', $decoded)) {
+        if ($allowInvalidPassportResponse && (array_key_exists('valid', $decoded) || is_string($decoded['status'] ?? null))) {
             return $decoded;
         }
 

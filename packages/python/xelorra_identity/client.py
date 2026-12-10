@@ -118,7 +118,9 @@ class XelorraClient:
         if 200 <= status < 300:
             return decoded
 
-        if allow_invalid_passport_response and isinstance(decoded.get("valid"), bool):
+        if allow_invalid_passport_response and (
+            isinstance(decoded.get("valid"), bool) or isinstance(decoded.get("status"), str)
+        ):
             return decoded
 
         err_code = str(decoded.get("error") or "request_failed")
@@ -316,6 +318,20 @@ class XelorraClient:
             "loggedOut": bool(body.get("loggedOut", True)),
             "message": body.get("message"),
         }
+
+    def build_logout_url(
+        self,
+        *,
+        post_logout_redirect_uri: str | None = None,
+        state: str | None = None,
+    ) -> str:
+        """Build a browser logout URL targeting GET /oauth/logout."""
+        params: dict[str, str] = {"client_id": self.client_id}
+        if post_logout_redirect_uri:
+            params["post_logout_redirect_uri"] = post_logout_redirect_uri
+        if state:
+            params["state"] = state
+        return f"{self.issuer}/oauth/logout?{urllib_parse.urlencode(params)}"
 
     def verify_kyc_assertion(self, access_token: str) -> dict[str, Any]:
         """Retrieve a Reusable KYC assertion via POST /api/v1/verify/assertion."""

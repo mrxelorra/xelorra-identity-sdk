@@ -6,17 +6,17 @@ Xelorra One delivers real-time HTTPS `POST` notifications whenever member lifecy
 
 | Category | Event Type | Typical Action in Partner App |
 | --- | --- | --- |
-| **Lifecycle** | `user.registered` | Provision onboarding metrics or welcome workflow. |
-| **Lifecycle** | `user.updated` | Refresh cached profile claims from `/oauth/userinfo`. |
-| **Lifecycle** | `user.deleted` | Purge or anonymize user records per retention policy. |
-| **Lifecycle** | `user.account_suspended` | Immediately lock or revoke active local sessions. |
-| **Authentication** | `user.login` | Record audit log of federated sign-in. |
-| **Authentication** | `user.logout` | End active local browser/app session. |
-| **Verification** | `user.email_verified` | Mark user email verified in local profile. |
-| **Verification** | `user.phone_verified` | Mark user phone verified in local profile. |
-| **Verification** | `user.identity_verified` | Re-query `POST /api/v1/verify/assertion` and unlock KYC-gated features. |
-| **Consent** | `user.permissions_updated` | Re-sync granted scopes and drop removed claim fields. |
-| **Consent** | `user.access_revoked` | Immediately destroy sessions and delete stored tokens for `data.sub`. |
+| **Connection** | `connection.created` | Record new authorized connection and initial granted scopes. |
+| **Connection** | `connection.scopes_updated` | Re-sync granted scopes and drop removed claim fields. |
+| **Connection** | `connection.revoked` | Immediately destroy sessions and delete stored tokens for `data.sub`. |
+| **User** | `user.profile.updated` | Refresh cached profile claims from `GET /oauth/userinfo`. |
+| **User** | `user.verification.updated` | Refresh email/phone/identity verification flags from `/oauth/userinfo`. |
+| **KYC** | `kyc.status.updated` | Update cached KYC eligibility state or prompt re-check. |
+| **KYC** | `kyc.assertion.issued` | Re-query `POST /api/v1/verify/assertion` and unlock KYC-gated features. |
+| **Passport** | `passport.token.rotated` | Invalidate cached Digital Passport QR token state if stored. |
+| **Passport** | `passport.token.revoked` | Reject any cached passport QR verification token immediately. |
+| **Session** | `session.revoked` | End active local browser/app session for the affected member. |
+| **System** | `webhook.test` | Acknowledge with HTTP `200` to verify endpoint connectivity and HMAC setup. |
 
 ## Outbound HTTP Headers & JSON Envelope
 
@@ -24,7 +24,7 @@ Every delivery includes these headers:
 
 ```http
 Content-Type: application/json
-X-Xelorra-Event: user.access_revoked
+X-Xelorra-Event: connection.revoked
 X-Xelorra-Event-Id: evt_01JXYZ987654
 X-Xelorra-Signature: t=1764150000,v1=3f9c...64-char-lowercase-hex
 ```
@@ -34,11 +34,11 @@ Exact JSON envelope:
 ```json
 {
   "id": "evt_01JXYZ987654",
-  "type": "user.access_revoked",
+  "type": "connection.revoked",
   "created_at": "2026-11-26T12:00:00.000Z",
   "client_id": "your-client-id",
   "data": {
-    "xid": "XLR-9284-1039",
+    "xid": "username.2026",
     "sub": "xapp_7c91e4f02b8a",
     "client_id": "your-client-id",
     "revoked_at": "2026-11-26T12:00:00.000Z",
@@ -134,6 +134,6 @@ if err != nil {
 ## Testing Webhooks via Developer Console
 
 1. Open **console.one.xelorra.app** -> select your app -> **Webhooks**.
-2. Register your HTTPS endpoint URL and subscribe to the events you need (at minimum `user.access_revoked` and `user.account_suspended`).
-3. Click **Send Test Event** to deliver a signed `t=<ts>,v1=<hex>` payload and inspect the live HTTP response status and delivery logs.
+2. Register your HTTPS endpoint URL and subscribe to the events you need (at minimum `connection.revoked` and `session.revoked`).
+3. Click **Send Test Event** to deliver a signed `webhook.test` payload (`t=<ts>,v1=<hex>`) and inspect the live HTTP response status and delivery logs.
 4. Return HTTP `2xx` within 5 seconds; do heavy database or email work asynchronously in a background queue.

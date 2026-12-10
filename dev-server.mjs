@@ -828,7 +828,7 @@ const HTML_PAGE = `<!doctype html>
               <h1 id="heading-webhooks">Webhook Signature Verification</h1>
               <p>
                 Test timing-safe HMAC-SHA256 verification against <code>X-Xelorra-Signature</code>
-                and typed <code>user.access_revoked</code> parsing using <code>parseWebhookEvent()</code>.
+                and typed <code>connection.revoked</code> parsing using <code>parseWebhookEvent()</code>.
               </p>
             </div>
 
@@ -1278,11 +1278,11 @@ const xelorra = new XelorraClient({
       const sampleWebhookPayload = JSON.stringify(
         {
           id: "evt_01JXYZ849201",
-          type: "user.access_revoked",
+          type: "connection.revoked",
           created_at: new Date().toISOString(),
           client_id: "acme-web-app",
           data: {
-            xid: "XLR-9284-1039",
+            xid: "username.2026",
             sub: "xapp_7c91e4f02b8a",
             client_id: "acme-web-app",
             revoked_at: new Date().toISOString(),
@@ -1465,7 +1465,7 @@ const server = createServer(async (req, res) => {
         token_type: "Bearer",
         expires_in: 3600,
         scope: "profile.read passport.read kyc.assertion.read",
-        xid: "XLR-9284-1039",
+        xid: "username.2026",
       });
       return;
     }
@@ -1510,9 +1510,9 @@ const server = createServer(async (req, res) => {
     }
     sendJson(res, 200, {
       sub: "xapp_7c91e4f02b8a",
-      xid: "XLR-9284-1039",
-      name: "Adaeze Okafor",
-      email: "adaeze@example.com",
+      xid: "username.2026",
+      name: "Verified Member",
+      email: "verified@example.com",
       email_verified: true,
       verification_level: "government_verified",
     });
@@ -1535,7 +1535,7 @@ const server = createServer(async (req, res) => {
       connected: true,
       client_id: body.client_id || "acme-web-app",
       sub: "xapp_7c91e4f02b8a",
-      xid: "XLR-9284-1039",
+      xid: "username.2026",
       scope: "profile.read passport.read kyc.assertion.read",
       exp: Math.floor(Date.now() / 1000) + 3600,
     });

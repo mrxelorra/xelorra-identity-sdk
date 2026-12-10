@@ -49,17 +49,61 @@ import {
   createNextWebhookHandler,
 } from "./next.js";
 
-test("scope catalog and webhook event constants match the live Xelorra One contract", () => {
+test("scope catalog and webhook event constants match the locked v1.0.3 Xelorra One contract", () => {
+  const expectedScopes = [
+    "openid",
+    "profile.read",
+    "email.read",
+    "phone.read",
+    "passport.read",
+    "verification.read",
+    "kyc.status.read",
+    "kyc.assertion.read",
+    "rewards.read",
+    "rewards.write",
+    "wallet.read",
+    "wallet.status.read",
+    "notifications.read",
+    "offline_access",
+  ];
+  const expectedWebhookEvents = [
+    "connection.created",
+    "connection.scopes_updated",
+    "connection.revoked",
+    "user.profile.updated",
+    "user.verification.updated",
+    "kyc.status.updated",
+    "kyc.assertion.issued",
+    "passport.token.rotated",
+    "passport.token.revoked",
+    "session.revoked",
+    "webhook.test",
+  ];
+
   assert.equal(Object.values(XELORRA_SCOPES).length, 14);
   assert.equal(XELORRA_SCOPE_CATALOG.length, 14);
   assert.equal(ALL_XELORRA_WEBHOOK_EVENTS.length, 11);
 
+  assert.deepEqual([...Object.values(XELORRA_SCOPES)].sort(), [...expectedScopes].sort());
+  assert.deepEqual(
+    XELORRA_SCOPE_CATALOG.map((item) => item.scope).sort(),
+    [...expectedScopes].sort(),
+  );
+  assert.deepEqual([...ALL_XELORRA_WEBHOOK_EVENTS].sort(), [...expectedWebhookEvents].sort());
+
+  assert.equal(XELORRA_SCOPES.OPENID, "openid");
+  assert.equal(XELORRA_SCOPES.KYC_STATUS_READ, "kyc.status.read");
   assert.equal(XELORRA_SCOPES.KYC_ASSERTION_READ, "kyc.assertion.read");
-  assert.equal(XELORRA_SCOPES.GOV_NIN_VERIFY, "gov.nin.verify");
-  assert.equal(XELORRA_SCOPES.GOV_BVN_VERIFY, "gov.bvn.verify");
-  assert.equal(XELORRA_WEBHOOK_EVENTS.USER_ACCESS_REVOKED, "user.access_revoked");
-  assert.equal(XELORRA_WEBHOOK_EVENTS.USER_ACCOUNT_SUSPENDED, "user.account_suspended");
-  assert.equal(XELORRA_WEBHOOK_EVENTS.USER_PERMISSIONS_UPDATED, "user.permissions_updated");
+  assert.equal(XELORRA_SCOPES.REWARDS_WRITE, "rewards.write");
+  assert.equal(XELORRA_SCOPES.WALLET_STATUS_READ, "wallet.status.read");
+  assert.equal(XELORRA_SCOPES.NOTIFICATIONS_READ, "notifications.read");
+  assert.equal(XELORRA_SCOPES.OFFLINE_ACCESS, "offline_access");
+
+  assert.equal(XELORRA_WEBHOOK_EVENTS.CONNECTION_CREATED, "connection.created");
+  assert.equal(XELORRA_WEBHOOK_EVENTS.CONNECTION_SCOPES_UPDATED, "connection.scopes_updated");
+  assert.equal(XELORRA_WEBHOOK_EVENTS.CONNECTION_REVOKED, "connection.revoked");
+  assert.equal(XELORRA_WEBHOOK_EVENTS.SESSION_REVOKED, "session.revoked");
+  assert.equal(XELORRA_WEBHOOK_EVENTS.WEBHOOK_TEST, "webhook.test");
 });
 
 test("createPkcePair produces RFC 7636 S256 verifier, unpadded challenge, and state", async () => {
@@ -115,13 +159,25 @@ test("XelorraClient builds authorize, sign-in, and prompt=create sign-up URLs wi
   );
   assert.equal(parsedSignIn.searchParams.get("prompt"), null);
 
-  const { url: signUpUrl } = await client.buildSignUpUrl({ loginHint: "adaeze.4821" });
+  const { url: signUpUrl } = await client.buildSignUpUrl({ loginHint: "username.2026" });
   const parsedSignUp = new URL(signUpUrl);
   assert.equal(parsedSignUp.origin, "https://one.xelorra.app");
   assert.equal(parsedSignUp.pathname, "/oauth/authorize");
   assert.equal(parsedSignUp.searchParams.get("prompt"), "create");
-  assert.equal(parsedSignUp.searchParams.get("login_hint"), "adaeze.4821");
+  assert.equal(parsedSignUp.searchParams.get("login_hint"), "username.2026");
   assert.equal(parsedSignUp.searchParams.get("code_challenge_method"), "S256");
+
+  const logoutUrl = client.buildLogoutUrl({
+    postLogoutRedirectUri: "https://acme.example.com/signed-out",
+  });
+  const parsedLogout = new URL(logoutUrl);
+  assert.equal(parsedLogout.origin, "https://one.xelorra.app");
+  assert.equal(parsedLogout.pathname, "/oauth/logout");
+  assert.equal(parsedLogout.searchParams.get("client_id"), "acme-app");
+  assert.equal(
+    parsedLogout.searchParams.get("post_logout_redirect_uri"),
+    "https://acme.example.com/signed-out",
+  );
 
   // Standalone functional helpers
   const fnSignUp = await buildSignUpUrl({
@@ -179,13 +235,44 @@ test("discovery, JWKS, public passport QR verification, selective verify, and XI
     if (url.endsWith("/api/v1/public/verify/qr_tok_abc")) {
       return new Response(
         JSON.stringify({
+          status: "valid",
           valid: true,
-          xid: "XLR-9284-1039",
-          name: "Adaeze Okafor",
+          xid: "username.2026",
+          displayName: "Verified Member",
           tier: "verified",
-          status: "active",
           verified: true,
           checkedAt: "2026-11-26T12:00:00.000Z",
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+
+    if (url.endsWith("/api/v1/public/verify/qr_tok_revoked")) {
+      return new Response(
+        JSON.stringify({
+          status: "revoked",
+          xid: null,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+
+    if (url.endsWith("/api/v1/public/verify/qr_tok_expired")) {
+      return new Response(
+        JSON.stringify({
+          status: "expired",
+          valid: false,
+          xid: null,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+
+    if (url.endsWith("/api/v1/public/verify/qr_tok_missing")) {
+      return new Response(
+        JSON.stringify({
+          status: "not_found",
+          xid: null,
         }),
         { status: 200, headers: { "content-type": "application/json" } },
       );
@@ -194,28 +281,39 @@ test("discovery, JWKS, public passport QR verification, selective verify, and XI
     if (url.endsWith("/api/v1/verify/qr_tok_sel")) {
       return new Response(
         JSON.stringify({
+          status: "valid",
           valid: true,
-          xid: "XLR-9284-1039",
-          name: "Adaeze Okafor",
+          xid: "username.2026",
+          displayName: "Verified Member",
           tier: "verified",
-          status: "active",
           verified: true,
           memberSince: "2025-01-15",
           mode: "selective",
           expiresAt: "2026-11-26T12:05:00.000Z",
           checkedAt: "2026-11-26T12:00:00.000Z",
-          sharedFields: ["xid", "name", "verified"],
+          sharedFields: ["xid", "displayName", "verified"],
           disclaimer: "Zero PII selective verification.",
         }),
         { status: 200, headers: { "content-type": "application/json" } },
       );
     }
 
-    if (url.includes("/api/v1/xid/check?username=adaeze")) {
+    if (url.includes("/api/v1/xid/check?username=username.2026")) {
+      return new Response(
+        JSON.stringify({
+          available: true,
+          username: "username.2026",
+          suggestions: [],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+
+    if (url.includes("/api/v1/xid/check?username=username")) {
       return new Response(
         JSON.stringify({
           available: false,
-          suggestions: ["adaeze.4821", "adaeze.9042"],
+          suggestions: ["username.2026", "username.2027"],
           reason: "taken",
         }),
         { status: 200, headers: { "content-type": "application/json" } },
@@ -234,26 +332,50 @@ test("discovery, JWKS, public passport QR verification, selective verify, and XI
   assert.equal(jwks.keys[0]?.kid, "xlr-key-1");
 
   const pubResult = await verifyPassportToken("qr_tok_abc", { fetchImpl: mockFetch });
+  assert.equal(pubResult.status, "valid");
   assert.equal(pubResult.valid, true);
-  assert.equal(pubResult.xid, "XLR-9284-1039");
+  assert.equal(pubResult.xid, "username.2026");
+  assert.equal(pubResult.displayName, "Verified Member");
+
+  // External QR verification toggled OFF / revoked -> HTTP 200, status !== "valid", xid: null, omitted displayName & optional valid
+  const revokedPassport = await verifyPassportToken("qr_tok_revoked", { fetchImpl: mockFetch });
+  assert.equal(revokedPassport.status, "revoked");
+  assert.equal(revokedPassport.valid, undefined);
+  assert.equal(revokedPassport.xid, null);
+  assert.equal(revokedPassport.displayName, undefined);
+
+  const expiredPassport = await verifyPassportToken("qr_tok_expired", { fetchImpl: mockFetch });
+  assert.equal(expiredPassport.status, "expired");
+  assert.equal(expiredPassport.valid, false);
+  assert.equal(expiredPassport.xid, null);
+  assert.equal(expiredPassport.displayName, undefined);
+
+  const missingPassport = await verifyPassportToken("qr_tok_missing", { fetchImpl: mockFetch });
+  assert.equal(missingPassport.status, "not_found");
+  assert.equal(missingPassport.xid, null);
+  assert.equal(missingPassport.displayName, undefined);
 
   const selResult = await verifyPassportToken("qr_tok_sel", {
     endpoint: "selective",
     fetchImpl: mockFetch,
   });
+  assert.equal(selResult.status, "valid");
   assert.equal(selResult.valid, true);
-  assert.deepEqual(selResult.sharedFields, ["xid", "name", "verified"]);
+  assert.deepEqual(selResult.sharedFields, ["xid", "displayName", "verified"]);
 
-  const xidCheck = await checkXidAvailability("adaeze", { fetchImpl: mockFetch });
+  const xidCheck = await checkXidAvailability("username", { fetchImpl: mockFetch });
   assert.equal(xidCheck.available, false);
-  assert.deepEqual(xidCheck.suggestions, ["adaeze.4821", "adaeze.9042"]);
+  assert.deepEqual(xidCheck.suggestions, ["username.2026", "username.2027"]);
+
+  const hybridCheck = await checkXidAvailability("username.2026", { fetchImpl: mockFetch });
+  assert.equal(hybridCheck.available, true);
 
   const client = new XelorraClient({ clientId: "acme-app", fetchImpl: mockFetch });
   assert.equal((await client.fetchDiscovery()).issuer, "https://one.xelorra.app");
   assert.equal((await client.fetchJwks()).keys.length, 1);
-  assert.equal((await client.verifyPassportToken("qr_tok_abc")).valid, true);
-  assert.equal((await client.checkXidAvailability("adaeze")).available, false);
-  assert.equal(requests.length, 9);
+  assert.equal((await client.verifyPassportToken("qr_tok_abc")).status, "valid");
+  assert.equal((await client.checkXidAvailability("username")).available, false);
+  assert.equal(requests.length, 13);
 });
 
 test("XelorraClient exchanges code, fetches userinfo, introspects, verifies KYC assertion, refreshes, revokes, and logs out", async () => {
@@ -275,8 +397,8 @@ test("XelorraClient exchanges code, fetches userinfo, introspects, verifies KYC 
             refresh_token: "xlr_rt_live_refresh",
             token_type: "Bearer",
             expires_in: 3600,
-            scope: "profile.read passport.read kyc.assertion.read",
-            xid: "XLR-9284-1039",
+            scope: "openid profile.read passport.read kyc.assertion.read",
+            xid: "username.2026",
           }),
           { status: 200, headers: { "content-type": "application/json" } },
         );
@@ -290,7 +412,7 @@ test("XelorraClient exchanges code, fetches userinfo, introspects, verifies KYC 
             refresh_token: "xlr_rt_rotated_refresh",
             token_type: "Bearer",
             expires_in: 3600,
-            scope: "profile.read passport.read kyc.assertion.read",
+            scope: "openid profile.read passport.read kyc.assertion.read",
           }),
           { status: 200, headers: { "content-type": "application/json" } },
         );
@@ -301,8 +423,11 @@ test("XelorraClient exchanges code, fetches userinfo, introspects, verifies KYC 
       return new Response(
         JSON.stringify({
           sub: "xapp_1234567890abcdef",
-          name: "Adaeze Okafor",
-          verification_level: "verified",
+          xid: "username.2026",
+          name: "Verified Member",
+          email: "verified@example.com",
+          email_verified: false,
+          phone_number_verified: false,
         }),
         { status: 200, headers: { "content-type": "application/json" } },
       );
@@ -315,8 +440,8 @@ test("XelorraClient exchanges code, fetches userinfo, introspects, verifies KYC 
           connected: true,
           client_id: "acme-app",
           sub: "xapp_1234567890abcdef",
-          xid: "XLR-9284-1039",
-          scope: "profile.read passport.read kyc.assertion.read",
+          xid: "username.2026",
+          scope: "openid profile.read passport.read kyc.assertion.read",
           exp: 1900000000,
         }),
         { status: 200, headers: { "content-type": "application/json" } },
@@ -368,11 +493,17 @@ test("XelorraClient exchanges code, fetches userinfo, introspects, verifies KYC 
     codeVerifier: "verifier_abcdefghijklmnopqrstuvwxyz_0123456789012345",
   });
   assert.equal(tokens.access_token, "xc_at_live_token");
-  assert.equal(tokens.xid, "XLR-9284-1039");
+  assert.equal(tokens.xid, "username.2026");
 
   const user = await client.getUserInfo();
   assert.equal(user.sub, "xapp_1234567890abcdef");
-  assert.equal(user.name, "Adaeze Okafor");
+  assert.equal(user.name, "Verified Member");
+  assert.equal(user.email, "verified@example.com");
+  assert.equal(user.email_verified, false);
+  assert.equal(user.phone_number_verified, false);
+  assert.equal(user.nin_verified, undefined);
+  assert.equal(user.bvn_verified, undefined);
+  assert.equal(user.kyc_assertion, undefined);
 
   const introspected = await client.introspectToken();
   assert.equal(introspected.active, true);
@@ -414,9 +545,13 @@ test("XelorraClient exchanges code, fetches userinfo, introspects, verifies KYC 
   assert.ok(calls.length >= 14);
 });
 
-test("getUserInfo throws XelorraAccessRevokedError on 401 access_revoked and verifyKycAssertion throws XelorraInsufficientScopeError on 403", async () => {
-  const mockFetch: typeof fetch = async (input) => {
+test("getUserInfo throws XelorraAccessRevokedError on 401 access_revoked and verifyKycAssertion handles 403 insufficient_scope and 401 invalid_token when suspended", async () => {
+  const mockFetch: typeof fetch = async (input, init) => {
     const url = String(input);
+    const authHeader =
+      init?.headers && !Array.isArray(init.headers)
+        ? String((init.headers as Record<string, string>).authorization ?? "")
+        : "";
     if (url.endsWith("/oauth/token")) {
       return new Response(
         JSON.stringify({
@@ -439,6 +574,15 @@ test("getUserInfo throws XelorraAccessRevokedError on 401 access_revoked and ver
       );
     }
     if (url.endsWith("/api/v1/verify/assertion")) {
+      if (authHeader === "Bearer xc_at_suspended") {
+        return new Response(
+          JSON.stringify({
+            error: "invalid_token",
+            error_description: "Member account is suspended.",
+          }),
+          { status: 401, headers: { "content-type": "application/json" } },
+        );
+      }
       return new Response(
         JSON.stringify({
           error: "insufficient_scope",
@@ -471,6 +615,17 @@ test("getUserInfo throws XelorraAccessRevokedError on 401 access_revoked and ver
       err.status === 403,
   );
 
+  // Suspended account returns 401 invalid_token cleanly as XelorraAuthError
+  await assert.rejects(
+    () => client.verifyKycAssertion("xc_at_suspended"),
+    (err: unknown) =>
+      err instanceof XelorraAuthError &&
+      !(err instanceof XelorraAccessRevokedError) &&
+      err.code === "invalid_token" &&
+      err.status === 401 &&
+      err.message === "Member account is suspended.",
+  );
+
   await assert.rejects(
     () => client.getUserInfo(),
     (err: unknown) =>
@@ -489,11 +644,11 @@ test("webhook signature verification enforces t=<ts>,v1=<hex> over '${t}.${rawBo
   const nowSeconds = 1764150000;
   const payload = JSON.stringify({
     id: "evt_01JXYZ987654",
-    type: "user.access_revoked",
+    type: "connection.revoked",
     created_at: "2026-11-26T12:00:00.000Z",
     client_id: "acme-app",
     data: {
-      xid: "XLR-9284-1039",
+      xid: "username.2026",
       sub: "xapp_1234567890abcdef",
       client_id: "acme-app",
       revoked_at: "2026-11-26T12:00:00.000Z",
@@ -603,7 +758,7 @@ test("webhook signature verification enforces t=<ts>,v1=<hex> over '${t}.${rawBo
     nowSeconds,
   });
   assert.equal(event.id, "evt_01JXYZ987654");
-  assert.equal(event.type, "user.access_revoked");
+  assert.equal(event.type, "connection.revoked");
   assert.equal(event.client_id, "acme-app");
   assert.equal(event.data.sub, "xapp_1234567890abcdef");
 
@@ -676,7 +831,7 @@ test("createDisconnectGuard supports getAccessToken and handles introspection + 
                 connected: true,
                 client_id: "acme-app",
                 sub: "xapp_123",
-                xid: "XLR-1111-2222",
+                xid: "username.2026",
                 scope: "profile.read",
                 exp: 1900000000,
               },
@@ -738,7 +893,7 @@ test("Express and Next.js adapters handle redirects, callbacks, session guards, 
     }
     if (url.endsWith("/oauth/userinfo")) {
       return new Response(
-        JSON.stringify({ sub: "xapp_adapter", name: "Chidi Eze" }),
+        JSON.stringify({ sub: "xapp_adapter", name: "Verified Member" }),
         { status: 200, headers: { "content-type": "application/json" } },
       );
     }
@@ -799,14 +954,14 @@ test("Express and Next.js adapters handle redirects, callbacks, session guards, 
   assert.equal(revokedInMiddleware, true);
   assert.equal(expressStatus, 401);
 
-  // Express webhook handler
+  // Express webhook handler (canonical connection.revoked triggers both onConnectionRevoked and backwards-compatible onAccessRevoked)
   const webhookBody = JSON.stringify({
     id: "evt_exp_1",
-    type: "user.access_revoked",
+    type: "connection.revoked",
     created_at: "2026-11-26T12:00:00.000Z",
     client_id: "acme-app",
     data: {
-      xid: "XLR-9284-1039",
+      xid: "username.2026",
       sub: "xapp_adapter",
       client_id: "acme-app",
       revoked_at: "2026-11-26T12:00:00.000Z",
@@ -815,8 +970,12 @@ test("Express and Next.js adapters handle redirects, callbacks, session guards, 
   });
   const signature = await computeWebhookSignature(webhookBody, secret);
   let revokedSub = "";
+  let connectionRevokedSub = "";
   const expressWebhook = createExpressWebhookHandler({
     signingSecret: secret,
+    onConnectionRevoked: (event) => {
+      connectionRevokedSub = event.data.sub;
+    },
     onAccessRevoked: (event) => {
       revokedSub = event.data.sub;
     },
@@ -828,6 +987,7 @@ test("Express and Next.js adapters handle redirects, callbacks, session guards, 
   );
   assert.equal(expressStatus, 200);
   assert.equal(revokedSub, "xapp_adapter");
+  assert.equal(connectionRevokedSub, "xapp_adapter");
 
   // Next.js App Router auth redirect handler (signup mode sets prompt=create)
   let savedVerifier = "";
@@ -882,8 +1042,12 @@ test("Express and Next.js adapters handle redirects, callbacks, session guards, 
 
   // Next.js webhook handler
   let nextRevokedSub = "";
+  let nextConnectionRevokedSub = "";
   const nextWebhook = createNextWebhookHandler({
     signingSecret: secret,
+    onConnectionRevoked: (event) => {
+      nextConnectionRevokedSub = event.data.sub;
+    },
     onAccessRevoked: (event) => {
       nextRevokedSub = event.data.sub;
     },
@@ -897,6 +1061,7 @@ test("Express and Next.js adapters handle redirects, callbacks, session guards, 
   );
   assert.equal(nextWhRes.status, 200);
   assert.equal(nextRevokedSub, "xapp_adapter");
+  assert.equal(nextConnectionRevokedSub, "xapp_adapter");
 
   const nextBadWhRes = await nextWebhook(
     new Request("https://acme.example.com/api/webhooks/xelorra", {

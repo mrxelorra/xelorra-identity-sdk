@@ -29,7 +29,7 @@ class XelorraWebhookController extends Controller
             ], 401);
         }
 
-        if ($event['type'] === Constants::EVENT_USER_ACCESS_REVOKED) {
+        if ($event['type'] === Constants::EVENT_CONNECTION_REVOKED) {
             $sub = (string) ($event['data']['sub'] ?? '');
             Log::info('Revoking local Laravel sessions for Xelorra subject', ['sub' => $sub]);
             // Delete stored OAuth tokens and active sessions for $sub here

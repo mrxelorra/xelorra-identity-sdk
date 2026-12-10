@@ -68,9 +68,9 @@ async def webhook(request: Request) -> dict:
     except XelorraWebhookSignatureError as exc:
         raise HTTPException(status_code=401, detail=exc.code) from exc
 
-    if event["type"] == XELORRA_WEBHOOK_EVENTS["USER_ACCESS_REVOKED"]:
+    if event["type"] == XELORRA_WEBHOOK_EVENTS["CONNECTION_REVOKED"]:
         sub = event["data"].get("sub")
         # Invalidate local sessions and stored tokens for sub here
-        print(f"Access revoked for subject: {sub}")
+        print(f"Connection revoked for subject: {sub}")
 
     return {"received": True, "event_type": event["type"]}

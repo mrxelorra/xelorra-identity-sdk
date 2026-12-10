@@ -4,23 +4,23 @@ Members can disconnect a partner application from **either side**: inside **Xelo
 
 To keep both platforms 100% synchronized and remain compliant with NDPA consent-withdrawal requirements, combine four mechanisms:
 
-1. **Push (Real-Time Webhooks)**: Listen for `user.access_revoked` (and `user.account_suspended`, `user.deleted`) webhooks.
+1. **Push (Real-Time Webhooks)**: Listen for `connection.revoked` (and `session.revoked`, `connection.scopes_updated`) webhooks.
 2. **Pull (Active Introspection)**: Verify connection health with `POST /oauth/introspect`.
 3. **Reactive (`401 access_revoked`)**: Catch `XelorraAccessRevokedError` whenever calling `GET /oauth/userinfo` or `POST /api/v1/verify/assertion`.
 4. **Outbound Revocation (`POST /oauth/revoke`)**: Always revoke tokens when a user disconnects or logs out inside your app.
 
-## 1. Push: Handling `user.access_revoked` Webhooks
+## 1. Push: Handling `connection.revoked` Webhooks
 
 When a user disconnects your app inside Xelorra One, Xelorra One immediately sends a signed `POST` request to your webhook URL:
 
 ```json
 {
   "id": "evt_01JXYZ987654",
-  "type": "user.access_revoked",
+  "type": "connection.revoked",
   "created_at": "2026-11-26T12:00:00.000Z",
   "client_id": "your-client-id",
   "data": {
-    "xid": "XLR-9284-1039",
+    "xid": "username.2026",
     "sub": "xapp_7c91e4f02b8a",
     "client_id": "your-client-id",
     "revoked_at": "2026-11-26T12:00:00.000Z",
@@ -36,12 +36,14 @@ import { createNextWebhookHandler } from "@xelorra/identity/next";
 
 export const POST = createNextWebhookHandler({
   signingSecret: process.env.XELORRA_WEBHOOK_SECRET!,
-  onAccessRevoked: async (event) => {
+  onConnectionRevoked: async (event) => {
     await db.sessions.deleteMany({ where: { xelorraSub: event.data.sub } });
     await db.oauthTokens.deleteMany({ where: { xelorraSub: event.data.sub } });
   },
 });
 ```
+
+> **Backwards compatibility**: `onAccessRevoked` continues to work as an alias and fires on both `connection.revoked` and legacy `user.access_revoked` payloads.
 
 ## 2. Pull: Checking Live Status with `POST /oauth/introspect`
 
@@ -54,7 +56,7 @@ Introspection always returns HTTP `200`:
     "connected": true,
     "client_id": "your-client-id",
     "sub": "xapp_7c91e4f02b8a",
-    "xid": "XLR-9284-1039",
+    "xid": "username.2026",
     "scope": "profile.read passport.read email.read",
     "exp": 1900000000
   }

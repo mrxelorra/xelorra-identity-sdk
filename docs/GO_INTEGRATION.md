@@ -121,7 +121,7 @@ func main() {
 			return
 		}
 
-		if event.Type == xelorra.EventUserAccessRevoked {
+		if event.Type == xelorra.EventConnectionRevoked {
 			log.Printf("Revoking local sessions for sub=%v", event.Data["sub"])
 		}
 

@@ -557,9 +557,10 @@ export class XelorraClient {
    * Retrieves a minimum-disclosure Reusable KYC verification assertion via
    * `POST /api/v1/verify/assertion`.
    *
-   * Requires at least one of: `kyc.assertion.read`, `verification.read`,
-   * `gov.nin.verify`, or `gov.bvn.verify`.
-   * Throws `XelorraInsufficientScopeError` on HTTP 403 `insufficient_scope`.
+   * Requires at least one of: `kyc.assertion.read`, `kyc.status.read`, or `verification.read`.
+   * Throws `XelorraInsufficientScopeError` on HTTP 403 `insufficient_scope`, and
+   * `XelorraAuthError` (`code: "invalid_token"`, `status: 401`) if the token is invalid
+   * or the member account is suspended.
    */
   async verifyKycAssertion(accessToken?: string): Promise<XelorraKycAssertion> {
     const token = accessToken ?? this.tokens?.access_token;
@@ -588,7 +589,7 @@ export class XelorraClient {
         throw new XelorraInsufficientScopeError(
           body.error_description ||
             body.message ||
-            "Access token requires one of: kyc.assertion.read, verification.read, gov.nin.verify, or gov.bvn.verify.",
+            "Access token requires one of: kyc.assertion.read, kyc.status.read, or verification.read.",
           Array.isArray(body.required_scopes)
             ? body.required_scopes
             : [...KYC_ASSERTION_SCOPES],
@@ -737,6 +738,20 @@ export class XelorraClient {
       this.clearSession();
     }
   }
+
+  /**
+   * Builds a browser logout URL targeting `GET /oauth/logout`.
+   */
+  buildLogoutUrl(options?: { postLogoutRedirectUri?: string; state?: string }): string {
+    const params = new URLSearchParams({ client_id: this.clientId });
+    if (options?.postLogoutRedirectUri) {
+      params.set("post_logout_redirect_uri", options.postLogoutRedirectUri);
+    }
+    if (options?.state) {
+      params.set("state", options.state);
+    }
+    return `${this.issuer}/oauth/logout?${params.toString()}`;
+  }
 }
 
 /** Backwards-compatible alias for `XelorraClient`. */
@@ -817,7 +832,7 @@ export async function verifyPassportToken(
   const body = (await res.json().catch(() => ({}))) as XelorraPassportVerificationResult &
     OAuthErrorPayload;
 
-  if (!res.ok && typeof body.valid !== "boolean") {
+  if (!res.ok && typeof body.valid !== "boolean" && typeof body.status !== "string") {
     throw createResponseError(
       res.status,
       body,
