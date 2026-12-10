@@ -4,6 +4,23 @@ All notable changes to `xelorra-identity-sdk` are documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-10
+
+### Added
+- **Official Brand Button & Assets (Contract Lock Section 7)**:
+  - Added `src/brand.ts` helpers (`resolveXelorraButtonStyles`, `createXelorraXoSvg`, `fetchBrandButton`, `getXelorraButtonScriptUrl`, `getXelorraBrandKitBaseUrl`) and `GET /api/v1/brand/button` + `/sdk/xelorra-button.js` helpers across TypeScript, Python, PHP, and Go.
+  - Added `<XelorraBrandMark />` (Signature XO inline SVG with unique per-instance `<defs>` IDs) and `<XelorraContinueButton />` in `@xelorra/identity/react`, and upgraded `<XelorraAuthButton />` to support `obsidian`, `light`, and `cobalt` variants, `sm`/`md`/`lg` sizes, and `rounded`/`pill` shapes while preserving legacy `solid`/`outline` compatibility.
+  - Added `docs/BRAND_BUTTON.md` covering drop-in script usage, React components, and server-side brand helpers.
+- **OAuth 2.0, OIDC & Signed Assertion Extensions (Contract Lock Sections 2 & 3)**:
+  - Added optional `nonce` and `screen_hint` support on `/oauth/authorize` and optional `id_token_hint` support on `/oauth/logout` across TypeScript, React, Python, PHP, and Go (`BuildLogoutURLWithOptions` in Go).
+  - Added `verifySignedAssertion` / `verify_signed_assertion` / `VerifySignedAssertion` (`POST /api/v1/verify/assertion` with `{ assertion }`) alongside backwards-compatible `verifyKycAssertion`.
+  - Added additive response fields (`id_token`, `user`, `display_name`, `passport`, `rewards`, `wallet`, `iat`, `maskedXid`, `membershipStatus`, `verificationLevel`, `faceEnrolled`).
+
+### Fixed & Verified
+- Aligned all four SDKs, tests, and documentation strictly to the locked 14 OAuth scopes and 11 signed webhook events (`connection.revoked` canonical, keeping deprecated aliases for backwards compatibility).
+- Verified HTTP `200` status handling (`valid | expired | revoked | not_found`) with null/omitted identity fields on `GET /api/v1/public/verify/:token`, `401 invalid_token` handling for suspended accounts on `POST /api/v1/verify/assertion`, boolean `email_verified` / `phone_number_verified` claims, and hybrid `[a-z0-9.]` XID availability checks (`username.2026`).
+- Documented cookie-session `Origin` verification on `POST /oauth/logout` and `pending_review` gating for sensitive scopes.
+
 ## [1.0.0] - 2026-11-26
 
 ### Added
