@@ -22,6 +22,8 @@ Xelorra One enforces strict least-privilege data minimization across **5 permiss
 | **4** | Verified Identity | `kyc.assertion.read` | **Yes (Admin Review)** | Reusable KYC minimum-disclosure assertion via `POST /api/v1/verify/assertion`. |
 
 > **Userinfo Boolean & Optional Field Behavior (`GET /oauth/userinfo`)**: `email_verified` and `phone_number_verified` are always booleans and may be `false` until the member completes verification. KYC/government verification fields (`nin_verified`, `bvn_verified`, `kyc_status`, `kyc_assertion`) are optional and omitted when a member has not added NIN/BVN.
+>
+> **Sensitive Scope Review Rule**: Adding a sensitive scope (such as `verification.read`, `kyc.status.read`, `kyc.assertion.read`, or `rewards.write`) to an already-approved application returns that application to `pending_review` until re-approved.
 
 ## Pairwise Subject (`sub`) Isolation
 
@@ -111,6 +113,17 @@ if assertion["verification_status"] == "verified":
 assertion, err := client.VerifyKYCAssertion(ctx, accessToken)
 if err == nil && assertion.VerificationStatus == "verified" {
     log.Println("Verified:", assertion.VerificationType)
+}
+```
+
+### Verifying a Signed Assertion Token (`{ assertion }`)
+
+Partner backends that already hold a signed Xelorra assertion string can also verify it directly via `POST /api/v1/verify/assertion` with `{ "assertion": "<signed_token>" }`, returning `{ "valid": true, "payload": { ... } }` (or `{ "valid": false, "error": "..." }`):
+
+```ts
+const verified = await xelorra.verifySignedAssertion(signedAssertionString);
+if (verified.valid) {
+  console.log("Verified assertion payload:", verified.payload);
 }
 ```
 

@@ -163,7 +163,9 @@ class XelorraClient:
         state: str | None = None,
         pkce: PkcePair | None = None,
         redirect_uri: str | None = None,
+        nonce: str | None = None,
         prompt: str | None = None,
+        screen_hint: str | None = None,
         login_hint: str | None = None,
         extra_params: dict[str, str] | None = None,
     ) -> tuple[str, PkcePair]:
@@ -182,8 +184,12 @@ class XelorraClient:
             "code_challenge": pair.code_challenge,
             "code_challenge_method": "S256",
         }
+        if nonce:
+            params["nonce"] = nonce
         if prompt:
             params["prompt"] = prompt
+        if screen_hint:
+            params["screen_hint"] = screen_hint
         if login_hint:
             params["login_hint"] = login_hint
         if extra_params:
@@ -323,12 +329,15 @@ class XelorraClient:
         self,
         *,
         post_logout_redirect_uri: str | None = None,
+        id_token_hint: str | None = None,
         state: str | None = None,
     ) -> str:
         """Build a browser logout URL targeting GET /oauth/logout."""
         params: dict[str, str] = {"client_id": self.client_id}
         if post_logout_redirect_uri:
             params["post_logout_redirect_uri"] = post_logout_redirect_uri
+        if id_token_hint:
+            params["id_token_hint"] = id_token_hint
         if state:
             params["state"] = state
         return f"{self.issuer}/oauth/logout?{urllib_parse.urlencode(params)}"
@@ -344,6 +353,35 @@ class XelorraClient:
             headers={"Authorization": f"Bearer {access_token.strip()}"},
             json_body={},
         )
+
+    def verify_signed_assertion(
+        self,
+        assertion: str,
+        *,
+        access_token: str | None = None,
+    ) -> dict[str, Any]:
+        """Verify a signed Xelorra reusable KYC assertion via POST /api/v1/verify/assertion."""
+        if not assertion.strip():
+            raise XelorraAuthError("invalid_request", "assertion is required.")
+
+        headers: dict[str, str] = {}
+        if access_token and access_token.strip():
+            headers["Authorization"] = f"Bearer {access_token.strip()}"
+
+        return self._request_json(
+            "POST",
+            "/api/v1/verify/assertion",
+            headers=headers,
+            json_body={"assertion": assertion.strip()},
+        )
+
+    def fetch_brand_button(self) -> dict[str, Any]:
+        """Fetch official 'Continue with Xelorra' brand button metadata from GET /api/v1/brand/button."""
+        return self._request_json("GET", "/api/v1/brand/button")
+
+    def get_button_script_url(self) -> str:
+        """Return the canonical URL for /sdk/xelorra-button.js."""
+        return f"{self.issuer}/sdk/xelorra-button.js"
 
     def verify_passport_token(self, token: str, *, selective: bool = False) -> dict[str, Any]:
         """Verify a rotating Digital Passport QR token without authentication."""
@@ -473,3 +511,24 @@ def verify_passport_token(
         token,
         selective=selective,
     )
+
+
+def verify_signed_assertion(
+    assertion: str,
+    *,
+    access_token: str | None = None,
+    client_id: str = "public",
+    issuer: str | None = None,
+) -> dict[str, Any]:
+    return XelorraClient(client_id=client_id, issuer=issuer).verify_signed_assertion(
+        assertion,
+        access_token=access_token,
+    )
+
+
+def fetch_brand_button(*, issuer: str | None = None) -> dict[str, Any]:
+    return XelorraClient(client_id="public", issuer=issuer).fetch_brand_button()
+
+
+def get_button_script_url(*, issuer: str | None = None) -> str:
+    return XelorraClient(client_id="public", issuer=issuer).get_button_script_url()

@@ -146,8 +146,14 @@ class XelorraClient
             'code_challenge_method' => 'S256',
         ];
 
+        if (isset($options['nonce']) && is_string($options['nonce']) && $options['nonce'] !== '') {
+            $params['nonce'] = $options['nonce'];
+        }
         if (isset($options['prompt']) && is_string($options['prompt']) && $options['prompt'] !== '') {
             $params['prompt'] = $options['prompt'];
+        }
+        if (isset($options['screenHint']) && is_string($options['screenHint']) && $options['screenHint'] !== '') {
+            $params['screen_hint'] = $options['screenHint'];
         }
         if (isset($options['loginHint']) && is_string($options['loginHint']) && $options['loginHint'] !== '') {
             $params['login_hint'] = $options['loginHint'];
@@ -338,11 +344,17 @@ class XelorraClient
     /**
      * Builds a browser logout URL targeting GET /oauth/logout.
      */
-    public function buildLogoutUrl(?string $postLogoutRedirectUri = null, ?string $state = null): string
-    {
+    public function buildLogoutUrl(
+        ?string $postLogoutRedirectUri = null,
+        ?string $state = null,
+        ?string $idTokenHint = null
+    ): string {
         $params = ['client_id' => $this->clientId];
         if ($postLogoutRedirectUri !== null && trim($postLogoutRedirectUri) !== '') {
             $params['post_logout_redirect_uri'] = trim($postLogoutRedirectUri);
+        }
+        if ($idTokenHint !== null && trim($idTokenHint) !== '') {
+            $params['id_token_hint'] = trim($idTokenHint);
         }
         if ($state !== null && trim($state) !== '') {
             $params['state'] = trim($state);
@@ -368,6 +380,51 @@ class XelorraClient
             ['Authorization' => 'Bearer ' . $trimmed],
             new \stdClass()
         );
+    }
+
+    /**
+     * Verifies a signed Xelorra reusable KYC assertion string via POST /api/v1/verify/assertion
+     * with `{ "assertion": "..." }` (SDK Contract Lock Section 3).
+     *
+     * @return array<string, mixed>
+     */
+    public function verifySignedAssertion(string $assertion, ?string $accessToken = null): array
+    {
+        $trimmed = trim($assertion);
+        if ($trimmed === '') {
+            throw new XelorraException('invalid_request', 'assertion is required.');
+        }
+
+        $headers = [];
+        if ($accessToken !== null && trim($accessToken) !== '') {
+            $headers['Authorization'] = 'Bearer ' . trim($accessToken);
+        }
+
+        return $this->requestJson(
+            'POST',
+            '/api/v1/verify/assertion',
+            $headers,
+            ['assertion' => $trimmed]
+        );
+    }
+
+    /**
+     * Fetches the official "Continue with Xelorra" brand button specification (inline XO SVGs,
+     * canonical CDN URLs, variants, and sizes) from GET /api/v1/brand/button.
+     *
+     * @return array<string, mixed>
+     */
+    public function fetchBrandButton(): array
+    {
+        return $this->requestJson('GET', '/api/v1/brand/button');
+    }
+
+    /**
+     * Returns the canonical URL for the zero-dependency drop-in button script (/sdk/xelorra-button.js).
+     */
+    public function getButtonScriptUrl(): string
+    {
+        return $this->issuer . '/sdk/xelorra-button.js';
     }
 
     /**

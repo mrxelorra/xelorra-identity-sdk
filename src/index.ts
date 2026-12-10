@@ -17,9 +17,27 @@ export {
 } from "./constants.js";
 
 export {
+  XELORRA_BRAND_BUTTON_PATH,
+  XELORRA_BRAND_KIT_PATH,
+  XELORRA_BUTTON_APPROVED_LABELS,
+  XELORRA_BUTTON_DEFAULT_LABEL,
+  XELORRA_BUTTON_SCRIPT_PATH,
+  XELORRA_BUTTON_SHAPES,
+  XELORRA_BUTTON_SIZES,
+  XELORRA_BUTTON_VARIANTS,
+  createXelorraXoSvg,
+  fetchBrandButton,
+  getXelorraBrandKitBaseUrl,
+  getXelorraButtonScriptUrl,
+  resolveXelorraButtonStyles,
+  type XelorraResolvedButtonStyle,
+} from "./brand.js";
+
+export {
   XelorraAuth,
   XelorraClient,
   buildAuthorizeUrl,
+  buildLogoutUrl,
   buildSignInUrl,
   buildSignUpUrl,
   checkXidAvailability,
@@ -34,6 +52,7 @@ export {
   revokeToken,
   verifyKycAssertion,
   verifyPassportToken,
+  verifySignedAssertion,
 } from "./client.js";
 
 export {
@@ -74,6 +93,10 @@ export type {
   XelorraAccountSuspendedEventData,
   XelorraAccountSuspendedWebhookEvent,
   XelorraAuthConfig,
+  XelorraBrandButtonShape,
+  XelorraBrandButtonSize,
+  XelorraBrandButtonSpec,
+  XelorraBrandButtonVariant,
   XelorraClientConfig,
   XelorraConnectionCreatedEventData,
   XelorraConnectionCreatedWebhookEvent,
@@ -91,6 +114,7 @@ export type {
   XelorraKycAssertionIssuedWebhookEvent,
   XelorraKycStatusUpdatedWebhookEvent,
   XelorraLogoutResult,
+  XelorraLogoutUrlOptions,
   XelorraPassportTokenEventData,
   XelorraPassportTokenRevokedWebhookEvent,
   XelorraPassportTokenRotatedWebhookEvent,
@@ -103,6 +127,7 @@ export type {
   XelorraRevokeResult,
   XelorraSessionRevokedEventData,
   XelorraSessionRevokedWebhookEvent,
+  XelorraSignedAssertionVerificationResult,
   XelorraTokenSet,
   XelorraUserClaims,
   XelorraUserProfileUpdatedWebhookEvent,

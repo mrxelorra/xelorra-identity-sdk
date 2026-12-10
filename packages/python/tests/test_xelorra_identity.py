@@ -93,17 +93,29 @@ class XelorraIdentityPythonTest(unittest.TestCase):
         self.assertEqual(q_in["code_challenge"], [sign_in_pkce.code_challenge])
         self.assertNotIn("prompt", q_in)
 
-        sign_up_url, _ = client.build_sign_up_url(login_hint="username.2026")
+        sign_up_url, _ = client.build_sign_up_url(
+            login_hint="username.2026",
+            nonce="nonce_py_1",
+            screen_hint="signup",
+        )
         q_up = parse_qs(urlparse(sign_up_url).query)
         self.assertEqual(q_up["prompt"], ["create"])
         self.assertEqual(q_up["login_hint"], ["username.2026"])
+        self.assertEqual(q_up["nonce"], ["nonce_py_1"])
+        self.assertEqual(q_up["screen_hint"], ["signup"])
 
         logout_url = client.build_logout_url(
-            post_logout_redirect_uri="https://acme.example.com/signed-out"
+            post_logout_redirect_uri="https://acme.example.com/signed-out",
+            id_token_hint="id_tok_py_1",
         )
         parsed_logout = urlparse(logout_url)
         self.assertEqual(parsed_logout.path, "/oauth/logout")
         self.assertEqual(parse_qs(parsed_logout.query)["client_id"], ["acme-py-app"])
+        self.assertEqual(parse_qs(parsed_logout.query)["id_token_hint"], ["id_tok_py_1"])
+        self.assertEqual(
+            client.get_button_script_url(),
+            "https://one.xelorra.app/sdk/xelorra-button.js",
+        )
 
     def test_oauth_flow_kyc_passport_and_xid_check(self) -> None:
         def mock_transport(
@@ -154,12 +166,25 @@ class XelorraIdentityPythonTest(unittest.TestCase):
                     "exp": 1900000000,
                 })
             if url.endswith("/api/v1/verify/assertion") and method == "POST":
+                payload = json.loads((body or b"{}").decode("utf-8"))
+                if payload.get("assertion"):
+                    return 200, json.dumps({
+                        "valid": True,
+                        "payload": {"sub": "xapp_py_1", "verification_status": "verified"},
+                    })
                 return 200, json.dumps({
                     "verification_status": "verified",
                     "verification_type": "government_identity",
                     "verification_reference": "xvr_py_1234",
                     "verified_at": "2026-11-26T00:00:00Z",
                     "credential_category": "bvn",
+                })
+            if url.endswith("/api/v1/brand/button"):
+                return 200, json.dumps({
+                    "defaultLabel": "Continue with Xelorra",
+                    "whiteSvg": "<svg>white</svg>",
+                    "obsidianSvg": "<svg>obsidian</svg>",
+                    "cobaltSvg": "<svg>cobalt</svg>",
                 })
             if url.endswith("/api/v1/public/verify/qr_py_1"):
                 return 200, json.dumps({
@@ -220,6 +245,13 @@ class XelorraIdentityPythonTest(unittest.TestCase):
         kyc = client.verify_kyc_assertion(tokens["access_token"])
         self.assertEqual(kyc["verification_status"], "verified")
         self.assertEqual(kyc["credential_category"], "bvn")
+
+        signed = client.verify_signed_assertion("xas_py_valid")
+        self.assertTrue(signed["valid"])
+        self.assertEqual(signed["payload"]["verification_status"], "verified")
+
+        brand = client.fetch_brand_button()
+        self.assertEqual(brand["defaultLabel"], "Continue with Xelorra")
 
         rotated = client.refresh_tokens(tokens["refresh_token"])
         self.assertEqual(rotated["access_token"], "xc_at_py_2")

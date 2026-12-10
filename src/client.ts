@@ -9,12 +9,14 @@ import {
   XelorraInsufficientScopeError,
 } from "./errors.js";
 import { createPkcePair } from "./pkce.js";
+import { fetchBrandButton, getXelorraButtonScriptUrl } from "./brand.js";
 import type {
   AuthorizeUrlOptions,
   ExchangeCodeOptions,
   PkcePair,
   RefreshTokensOptions,
   VerifyPassportTokenOptions,
+  XelorraBrandButtonSpec,
   XelorraClientConfig,
   XelorraDiscoveryDocument,
   XelorraEnvironment,
@@ -22,9 +24,11 @@ import type {
   XelorraJwksResponse,
   XelorraKycAssertion,
   XelorraLogoutResult,
+  XelorraLogoutUrlOptions,
   XelorraPassportVerificationResult,
   XelorraPublicRequestOptions,
   XelorraRevokeResult,
+  XelorraSignedAssertionVerificationResult,
   XelorraTokenSet,
   XelorraUserClaims,
   XelorraXidAvailabilityResult,
@@ -202,8 +206,14 @@ export class XelorraClient {
       code_challenge_method: "S256",
     });
 
+    if (options?.nonce) {
+      params.set("nonce", options.nonce);
+    }
     if (options?.prompt) {
       params.set("prompt", options.prompt);
+    }
+    if (options?.screenHint) {
+      params.set("screen_hint", options.screenHint);
     }
     if (options?.loginHint) {
       params.set("login_hint", options.loginHint);
@@ -540,6 +550,7 @@ export class XelorraClient {
       xid: typeof body.xid === "string" ? body.xid : null,
       scope: typeof body.scope === "string" ? body.scope : null,
       exp: typeof body.exp === "number" ? body.exp : null,
+      iat: typeof body.iat === "number" ? body.iat : null,
       reason: typeof body.reason === "string" ? body.reason : null,
     };
   }
@@ -620,6 +631,31 @@ export class XelorraClient {
   /** Backwards-compatible alias for `verifyKycAssertion`. */
   async getVerificationAssertion(accessToken?: string): Promise<XelorraKycAssertion> {
     return this.verifyKycAssertion(accessToken);
+  }
+
+  /**
+   * Verifies a signed Xelorra reusable KYC assertion string via `POST /api/v1/verify/assertion`
+   * with `{ assertion }` (SDK Contract Lock Section 3).
+   */
+  async verifySignedAssertion(
+    assertion: string,
+    options?: { accessToken?: string },
+  ): Promise<XelorraSignedAssertionVerificationResult> {
+    return verifySignedAssertion(assertion, {
+      issuer: this.issuer,
+      fetchImpl: this.fetchImpl,
+      accessToken: options?.accessToken,
+    });
+  }
+
+  /** Fetches official "Continue with Xelorra" brand button metadata from `GET /api/v1/brand/button`. */
+  async fetchBrandButton(): Promise<XelorraBrandButtonSpec> {
+    return fetchBrandButton({ issuer: this.issuer, fetchImpl: this.fetchImpl });
+  }
+
+  /** Returns the canonical URL for the zero-dependency drop-in button script (`/sdk/xelorra-button.js`). */
+  getButtonScriptUrl(): string {
+    return getXelorraButtonScriptUrl({ issuer: this.issuer });
   }
 
   /**
@@ -742,10 +778,13 @@ export class XelorraClient {
   /**
    * Builds a browser logout URL targeting `GET /oauth/logout`.
    */
-  buildLogoutUrl(options?: { postLogoutRedirectUri?: string; state?: string }): string {
+  buildLogoutUrl(options?: XelorraLogoutUrlOptions): string {
     const params = new URLSearchParams({ client_id: this.clientId });
     if (options?.postLogoutRedirectUri) {
       params.set("post_logout_redirect_uri", options.postLogoutRedirectUri);
+    }
+    if (options?.idTokenHint) {
+      params.set("id_token_hint", options.idTokenHint);
     }
     if (options?.state) {
       params.set("state", options.state);
@@ -880,6 +919,53 @@ export async function checkXidAvailability(
   return body;
 }
 
+/**
+ * Verifies a signed Xelorra reusable KYC assertion payload via `POST /api/v1/verify/assertion`
+ * (`{ assertion }` -> `{ valid: boolean, payload?, error? }`).
+ */
+export async function verifySignedAssertion(
+  assertion: string,
+  options?: XelorraPublicRequestOptions & { accessToken?: string },
+): Promise<XelorraSignedAssertionVerificationResult> {
+  const trimmed = assertion.trim();
+  if (!trimmed) {
+    throw new XelorraAuthError("invalid_request", "assertion is required.");
+  }
+
+  const issuer = normalizeIssuer(options?.issuer, options?.baseUrl);
+  const fetchImpl = resolveFetch(options?.fetchImpl);
+  const headers: Record<string, string> = {
+    accept: "application/json",
+    "content-type": "application/json",
+  };
+  if (options?.accessToken?.trim()) {
+    headers.authorization = `Bearer ${options.accessToken.trim()}`;
+  }
+
+  const res = await fetchImpl(`${issuer}/api/v1/verify/assertion`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ assertion: trimmed }),
+  });
+
+  const body = (await res.json().catch(() => ({}))) as XelorraSignedAssertionVerificationResult &
+    OAuthErrorPayload;
+
+  if (!res.ok) {
+    if (res.status !== 401 && res.status !== 403 && typeof body.valid === "boolean") {
+      return body;
+    }
+    throw createResponseError(
+      res.status,
+      body,
+      "assertion_verification_failed",
+      "Failed to verify signed Xelorra assertion.",
+    );
+  }
+
+  return body;
+}
+
 /** Functional helper that builds an OAuth 2.0 + PKCE `S256` authorization URL. */
 export async function buildAuthorizeUrl(
   config: XelorraClientConfig,
@@ -966,4 +1052,12 @@ export async function logout(
   accessToken?: string,
 ): Promise<XelorraLogoutResult> {
   return new XelorraClient(config).logout(accessToken);
+}
+
+/** Functional helper that builds a `GET /oauth/logout` URL. */
+export function buildLogoutUrl(
+  config: XelorraClientConfig,
+  options?: XelorraLogoutUrlOptions,
+): string {
+  return new XelorraClient(config).buildLogoutUrl(options);
 }

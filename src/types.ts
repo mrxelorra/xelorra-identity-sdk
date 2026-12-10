@@ -103,8 +103,12 @@ export interface AuthorizeUrlOptions {
   pkce?: PkcePair;
   /** Override the client's default `redirectUri` for this request. */
   redirectUri?: string;
+  /** Optional OIDC `nonce` parameter bound to the issued `id_token`. */
+  nonce?: string;
   /** Optional OIDC `prompt` directive (`"create"`, `"login"`, `"consent"`, or `"none"`). */
   prompt?: XelorraPrompt;
+  /** Optional screen hint (`"signup"` directs unauthenticated users to `/register`). */
+  screenHint?: "signup" | "login" | (string & {});
   /** Optional email or memorable XID (`username` or `username.2026`) hint. */
   loginHint?: string;
   /** Additional custom query parameters appended to `/oauth/authorize`. */
@@ -133,10 +137,12 @@ export interface RefreshTokensOptions {
 export interface XelorraTokenSet {
   access_token: string;
   refresh_token?: string;
+  id_token?: string;
   token_type: "Bearer";
   expires_in: number;
   scope: string;
   xid?: string | null;
+  user?: XelorraUserClaims;
 }
 
 /** Minimum-disclosure Reusable KYC verification assertion from `POST /api/v1/verify/assertion`. */
@@ -152,11 +158,20 @@ export interface XelorraKycAssertion {
   [key: string]: unknown;
 }
 
+/** Response returned when verifying a signed assertion string via `POST /api/v1/verify/assertion` (`{ assertion }`). */
+export interface XelorraSignedAssertionVerificationResult {
+  valid: boolean;
+  payload?: Record<string, unknown>;
+  error?: string;
+  [key: string]: unknown;
+}
+
 /** User identity claims returned by `GET /oauth/userinfo`. */
 export interface XelorraUserClaims {
   /** Pairwise tenant-isolated subject (`xapp_...`) for third-party apps, or `xid` for first-party apps. */
   sub: string;
   xid?: string | null;
+  display_name?: string;
   name?: string;
   given_name?: string;
   family_name?: string;
@@ -181,6 +196,9 @@ export interface XelorraUserClaims {
   bvn_verified?: boolean;
   membership_status?: string;
   tier?: string;
+  passport?: Record<string, unknown> | null;
+  rewards?: Record<string, unknown> | null;
+  wallet?: Record<string, unknown> | null;
   /** Optional; may be omitted or `null` when the member has not completed Reusable KYC. */
   kyc_assertion?: XelorraKycAssertion | null;
   [key: string]: unknown;
@@ -195,12 +213,23 @@ export interface XelorraIntrospectionResult {
   xid: string | null;
   scope: string | null;
   exp: number | null;
+  iat?: number | null;
   reason: "access_revoked" | "account_suspended" | "missing_token" | (string & {}) | null;
 }
 
 /** Response returned by `POST /oauth/revoke`. */
 export interface XelorraRevokeResult {
   revoked: boolean;
+}
+
+/** Options accepted by `buildLogoutUrl` (`GET /oauth/logout`). */
+export interface XelorraLogoutUrlOptions {
+  /** Validated post-logout redirect URI. */
+  postLogoutRedirectUri?: string;
+  /** Optional OIDC `id_token_hint` identifying the ending session. */
+  idTokenHint?: string;
+  /** Optional opaque state echoed back to `postLogoutRedirectUri`. */
+  state?: string;
 }
 
 /** Response returned by `POST /oauth/logout`. */
@@ -236,9 +265,14 @@ export interface XelorraPassportVerificationResult {
   reason?: string;
   /** Member XID when `status === "valid"`; `null` or omitted when `status !== "valid"`. */
   xid?: string | null;
+  /** Masked XID returned by the public verifier when `status === "valid"`. */
+  maskedXid?: string | null;
   /** Member display name when `status === "valid"`; omitted when `status !== "valid"` (e.g. external QR toggled OFF). */
   displayName?: string | null;
   name?: string | null;
+  membershipStatus?: string | null;
+  verificationLevel?: string | null;
+  faceEnrolled?: boolean;
   tier?: string | null;
   verified?: boolean;
   memberSince?: string;
@@ -257,6 +291,30 @@ export interface XelorraXidAvailabilityResult {
   normalized?: string;
   suggestions?: string[];
   reason?: string;
+  [key: string]: unknown;
+}
+
+/** Official "Continue with Xelorra" button variants (SDK Contract Lock Section 7). */
+export type XelorraBrandButtonVariant = "obsidian" | "light" | "cobalt";
+
+/** Official "Continue with Xelorra" button sizes (`sm`: 40px, `md`: 46px, `lg`: 52px). */
+export type XelorraBrandButtonSize = "sm" | "md" | "lg";
+
+/** Official "Continue with Xelorra" button shapes (`rounded`: 10–14px, `pill`: 9999px). */
+export type XelorraBrandButtonShape = "rounded" | "pill";
+
+/** Public brand button specification returned by `GET /api/v1/brand/button`. */
+export interface XelorraBrandButtonSpec {
+  whiteSvg?: string;
+  obsidianSvg?: string;
+  cobaltSvg?: string;
+  defaultLabel?: string;
+  labels?: string[];
+  variants?: Record<string, unknown> | string[];
+  sizes?: Record<string, unknown> | string[];
+  shapes?: Record<string, unknown> | string[];
+  assets?: Record<string, string>;
+  scriptUrl?: string;
   [key: string]: unknown;
 }
 

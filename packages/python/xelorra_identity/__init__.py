@@ -5,12 +5,15 @@ from .client import (
     build_sign_in_url,
     build_sign_up_url,
     exchange_code,
+    fetch_brand_button,
+    get_button_script_url,
     get_userinfo,
     introspect_token,
     refresh_tokens,
     revoke_token,
     verify_kyc_assertion,
     verify_passport_token,
+    verify_signed_assertion,
 )
 from .constants import (
     DEFAULT_ISSUER,
@@ -60,7 +63,9 @@ __all__ = [
     "build_sign_up_url",
     "create_webhook_signature_header",
     "exchange_code",
+    "fetch_brand_button",
     "generate_pkce_pair",
+    "get_button_script_url",
     "get_userinfo",
     "introspect_token",
     "parse_webhook_event",
@@ -68,5 +73,6 @@ __all__ = [
     "revoke_token",
     "verify_kyc_assertion",
     "verify_passport_token",
+    "verify_signed_assertion",
     "verify_webhook_signature",
 ]

@@ -74,7 +74,11 @@ func TestBuildSignInAndSignUpURLs(t *testing.T) {
 		t.Fatal("sign-in URL should not set prompt")
 	}
 
-	signUpURL, _, err := client.BuildSignUpURL(&AuthorizeOptions{LoginHint: "username.2026"})
+	signUpURL, _, err := client.BuildSignUpURL(&AuthorizeOptions{
+		LoginHint:  "username.2026",
+		Nonce:      "nonce_go_1",
+		ScreenHint: "signup",
+	})
 	if err != nil {
 		t.Fatalf("BuildSignUpURL failed: %v", err)
 	}
@@ -85,11 +89,20 @@ func TestBuildSignInAndSignUpURLs(t *testing.T) {
 	if parsedUp.Query().Get("login_hint") != "username.2026" {
 		t.Fatal("expected login_hint to be preserved")
 	}
+	if parsedUp.Query().Get("nonce") != "nonce_go_1" || parsedUp.Query().Get("screen_hint") != "signup" {
+		t.Fatal("expected nonce and screen_hint to be preserved")
+	}
 
-	logoutURL := client.BuildLogoutURL("https://acme.example.com/signed-out", "")
+	logoutURL := client.BuildLogoutURLWithOptions(&LogoutURLOptions{
+		PostLogoutRedirectURI: "https://acme.example.com/signed-out",
+		IDTokenHint:           "id_tok_go_1",
+	})
 	parsedLogout, _ := url.Parse(logoutURL)
-	if parsedLogout.Path != "/oauth/logout" || parsedLogout.Query().Get("client_id") != "acme-go-app" {
+	if parsedLogout.Path != "/oauth/logout" || parsedLogout.Query().Get("client_id") != "acme-go-app" || parsedLogout.Query().Get("id_token_hint") != "id_tok_go_1" {
 		t.Fatalf("unexpected logout URL: %s", logoutURL)
+	}
+	if client.ButtonScriptURL() != "https://one.xelorra.app/sdk/xelorra-button.js" {
+		t.Fatalf("unexpected ButtonScriptURL: %s", client.ButtonScriptURL())
 	}
 }
 
@@ -150,6 +163,15 @@ func TestClientEndpointsAndErrors(t *testing.T) {
 				w.WriteHeader(http.StatusMethodNotAllowed)
 				return
 			}
+			var payload map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&payload)
+			if _, hasAssertion := payload["assertion"]; hasAssertion {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"valid":   true,
+					"payload": map[string]any{"sub": "xapp_go_1", "verification_status": "verified"},
+				})
+				return
+			}
 			if r.Header.Get("Authorization") == "Bearer xc_at_suspended" {
 				w.WriteHeader(http.StatusUnauthorized)
 				_ = json.NewEncoder(w).Encode(map[string]any{
@@ -165,13 +187,24 @@ func TestClientEndpointsAndErrors(t *testing.T) {
 				"verified_at":            "2026-11-26T00:00:00Z",
 				"credential_category":    "nin",
 			})
+		case "/api/v1/brand/button":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"defaultLabel": "Continue with Xelorra",
+				"whiteSvg":     "<svg>white</svg>",
+				"obsidianSvg":  "<svg>obsidian</svg>",
+				"cobaltSvg":    "<svg>cobalt</svg>",
+			})
 		case "/api/v1/public/verify/qr_go_1":
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"status":      "valid",
-				"valid":       true,
-				"xid":         "username.2026",
-				"displayName": "Verified Member",
-				"verified":    true,
+				"status":            "valid",
+				"valid":             true,
+				"xid":               "username.2026",
+				"maskedXid":         "use***.2026",
+				"displayName":       "Verified Member",
+				"membershipStatus":  "active",
+				"verificationLevel": "government_verified",
+				"faceEnrolled":      true,
+				"verified":          true,
 			})
 		case "/api/v1/public/verify/qr_go_revoked":
 			_ = json.NewEncoder(w).Encode(map[string]any{
@@ -226,6 +259,16 @@ func TestClientEndpointsAndErrors(t *testing.T) {
 		t.Fatalf("VerifyKYCAssertion failed: %v", err)
 	}
 
+	signed, err := client.VerifySignedAssertion(ctx, "xas_go_valid")
+	if err != nil || !signed.Valid {
+		t.Fatalf("VerifySignedAssertion failed: %+v err=%v", signed, err)
+	}
+
+	brand, err := client.FetchBrandButton(ctx)
+	if err != nil || brand.DefaultLabel != "Continue with Xelorra" {
+		t.Fatalf("FetchBrandButton failed: %+v err=%v", brand, err)
+	}
+
 	if _, err := client.VerifyKYCAssertion(ctx, "xc_at_suspended"); err == nil {
 		t.Fatal("expected invalid_token error for suspended account")
 	} else {
@@ -236,8 +279,8 @@ func TestClientEndpointsAndErrors(t *testing.T) {
 	}
 
 	passport, err := client.VerifyPassportToken(ctx, "qr_go_1", false)
-	if err != nil || !passport.IsValid() || passport.DisplayName != "Verified Member" {
-		t.Fatalf("VerifyPassportToken failed: %v", err)
+	if err != nil || !passport.IsValid() || passport.DisplayName != "Verified Member" || passport.MaskedXID != "use***.2026" || !passport.FaceEnrolled {
+		t.Fatalf("VerifyPassportToken failed: %+v err=%v", passport, err)
 	}
 
 	revokedPassport, err := client.VerifyPassportToken(ctx, "qr_go_revoked", false)

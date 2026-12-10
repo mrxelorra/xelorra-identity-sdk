@@ -28,19 +28,30 @@ type AuthorizeOptions struct {
 	State       string
 	PKCE        *PKCEPair
 	RedirectURI string
+	Nonce       string
 	Prompt      string
+	ScreenHint  string
 	LoginHint   string
 	ExtraParams map[string]string
 }
 
+// LogoutURLOptions customizes a browser logout URL targeting GET /oauth/logout.
+type LogoutURLOptions struct {
+	PostLogoutRedirectURI string
+	IDTokenHint           string
+	State                 string
+}
+
 // TokenSet represents the JSON payload returned by POST /oauth/token.
 type TokenSet struct {
-	AccessToken  string  `json:"access_token"`
-	RefreshToken string  `json:"refresh_token,omitempty"`
-	TokenType    string  `json:"token_type"`
-	ExpiresIn    int     `json:"expires_in"`
-	Scope        string  `json:"scope"`
-	XID          *string `json:"xid,omitempty"`
+	AccessToken  string         `json:"access_token"`
+	RefreshToken string         `json:"refresh_token,omitempty"`
+	IDToken      string         `json:"id_token,omitempty"`
+	TokenType    string         `json:"token_type"`
+	ExpiresIn    int            `json:"expires_in"`
+	Scope        string         `json:"scope"`
+	XID          *string        `json:"xid,omitempty"`
+	User         map[string]any `json:"user,omitempty"`
 }
 
 // IntrospectionResult represents the JSON payload returned by POST /oauth/introspect.
@@ -52,6 +63,7 @@ type IntrospectionResult struct {
 	XID       *string `json:"xid,omitempty"`
 	Scope     *string `json:"scope,omitempty"`
 	Exp       *int64  `json:"exp,omitempty"`
+	Iat       *int64  `json:"iat,omitempty"`
 	Reason    *string `json:"reason,omitempty"`
 }
 
@@ -64,22 +76,44 @@ type KYCAssertion struct {
 	CredentialCategory    string  `json:"credential_category,omitempty"`
 }
 
+// SignedAssertionResult represents POST /api/v1/verify/assertion when verifying `{ "assertion": "..." }`.
+type SignedAssertionResult struct {
+	Valid   bool           `json:"valid"`
+	Payload map[string]any `json:"payload,omitempty"`
+	Error   string         `json:"error,omitempty"`
+}
+
+// BrandButtonSpec represents GET /api/v1/brand/button (SDK Contract Lock Section 7).
+type BrandButtonSpec struct {
+	WhiteSVG     string            `json:"whiteSvg,omitempty"`
+	ObsidianSVG  string            `json:"obsidianSvg,omitempty"`
+	CobaltSVG    string            `json:"cobaltSvg,omitempty"`
+	DefaultLabel string            `json:"defaultLabel,omitempty"`
+	Labels       []string          `json:"labels,omitempty"`
+	ScriptURL    string            `json:"scriptUrl,omitempty"`
+	Assets       map[string]string `json:"assets,omitempty"`
+}
+
 // PassportVerificationResult represents the public zero-PII QR verification response.
 type PassportVerificationResult struct {
-	Valid        bool     `json:"valid,omitempty"`
-	Status       string   `json:"status,omitempty"`
-	Reason       string   `json:"reason,omitempty"`
-	XID          string   `json:"xid,omitempty"`
-	DisplayName  string   `json:"displayName,omitempty"`
-	Name         string   `json:"name,omitempty"`
-	Tier         string   `json:"tier,omitempty"`
-	Verified     bool     `json:"verified,omitempty"`
-	MemberSince  string   `json:"memberSince,omitempty"`
-	Mode         string   `json:"mode,omitempty"`
-	ExpiresAt    string   `json:"expiresAt,omitempty"`
-	CheckedAt    string   `json:"checkedAt,omitempty"`
-	SharedFields []string `json:"sharedFields,omitempty"`
-	Disclaimer   string   `json:"disclaimer,omitempty"`
+	Valid             bool     `json:"valid,omitempty"`
+	Status            string   `json:"status,omitempty"`
+	Reason            string   `json:"reason,omitempty"`
+	XID               string   `json:"xid,omitempty"`
+	MaskedXID         string   `json:"maskedXid,omitempty"`
+	DisplayName       string   `json:"displayName,omitempty"`
+	Name              string   `json:"name,omitempty"`
+	MembershipStatus  string   `json:"membershipStatus,omitempty"`
+	VerificationLevel string   `json:"verificationLevel,omitempty"`
+	FaceEnrolled      bool     `json:"faceEnrolled,omitempty"`
+	Tier              string   `json:"tier,omitempty"`
+	Verified          bool     `json:"verified,omitempty"`
+	MemberSince       string   `json:"memberSince,omitempty"`
+	Mode              string   `json:"mode,omitempty"`
+	ExpiresAt         string   `json:"expiresAt,omitempty"`
+	CheckedAt         string   `json:"checkedAt,omitempty"`
+	SharedFields      []string `json:"sharedFields,omitempty"`
+	Disclaimer        string   `json:"disclaimer,omitempty"`
 }
 
 // IsValid returns true when either Valid is true or Status equals "valid".
@@ -222,8 +256,14 @@ func (c *Client) BuildAuthorizeURL(opts *AuthorizeOptions) (string, PKCEPair, er
 	q.Set("state", state)
 	q.Set("code_challenge", pair.CodeChallenge)
 	q.Set("code_challenge_method", "S256")
+	if o.Nonce != "" {
+		q.Set("nonce", o.Nonce)
+	}
 	if o.Prompt != "" {
 		q.Set("prompt", o.Prompt)
+	}
+	if o.ScreenHint != "" {
+		q.Set("screen_hint", o.ScreenHint)
 	}
 	if o.LoginHint != "" {
 		q.Set("login_hint", o.LoginHint)
@@ -347,6 +387,7 @@ func (c *Client) IntrospectToken(ctx context.Context, accessToken string) (*Intr
 		XID       *string `json:"xid,omitempty"`
 		Scope     *string `json:"scope,omitempty"`
 		Exp       *int64  `json:"exp,omitempty"`
+		Iat       *int64  `json:"iat,omitempty"`
 		Reason    *string `json:"reason,omitempty"`
 	}
 	if err := c.doJSON(ctx, http.MethodPost, "/oauth/introspect", nil, payload, &rawResp, false); err != nil {
@@ -364,6 +405,7 @@ func (c *Client) IntrospectToken(ctx context.Context, accessToken string) (*Intr
 		XID:       rawResp.XID,
 		Scope:     rawResp.Scope,
 		Exp:       rawResp.Exp,
+		Iat:       rawResp.Iat,
 		Reason:    rawResp.Reason,
 	}, nil
 }
@@ -421,13 +463,27 @@ func (c *Client) Logout(ctx context.Context, accessToken string) (*LogoutResult,
 
 // BuildLogoutURL builds a browser logout URL targeting GET /oauth/logout.
 func (c *Client) BuildLogoutURL(postLogoutRedirectURI, state string) string {
+	return c.BuildLogoutURLWithOptions(&LogoutURLOptions{
+		PostLogoutRedirectURI: postLogoutRedirectURI,
+		State:                 state,
+	})
+}
+
+// BuildLogoutURLWithOptions builds a GET /oauth/logout URL supporting post_logout_redirect_uri,
+// id_token_hint, and state.
+func (c *Client) BuildLogoutURLWithOptions(opts *LogoutURLOptions) string {
 	q := url.Values{}
 	q.Set("client_id", c.ClientID)
-	if strings.TrimSpace(postLogoutRedirectURI) != "" {
-		q.Set("post_logout_redirect_uri", strings.TrimSpace(postLogoutRedirectURI))
-	}
-	if strings.TrimSpace(state) != "" {
-		q.Set("state", strings.TrimSpace(state))
+	if opts != nil {
+		if strings.TrimSpace(opts.PostLogoutRedirectURI) != "" {
+			q.Set("post_logout_redirect_uri", strings.TrimSpace(opts.PostLogoutRedirectURI))
+		}
+		if strings.TrimSpace(opts.IDTokenHint) != "" {
+			q.Set("id_token_hint", strings.TrimSpace(opts.IDTokenHint))
+		}
+		if strings.TrimSpace(opts.State) != "" {
+			q.Set("state", strings.TrimSpace(opts.State))
+		}
 	}
 	return c.Issuer + "/oauth/logout?" + q.Encode()
 }
@@ -444,6 +500,35 @@ func (c *Client) VerifyKYCAssertion(ctx context.Context, accessToken string) (*K
 		return nil, err
 	}
 	return &out, nil
+}
+
+// VerifySignedAssertion verifies a signed Xelorra reusable KYC assertion string via
+// POST /api/v1/verify/assertion with `{ "assertion": "..." }` (SDK Contract Lock Section 3).
+func (c *Client) VerifySignedAssertion(ctx context.Context, assertion string) (*SignedAssertionResult, error) {
+	trimmed := strings.TrimSpace(assertion)
+	if trimmed == "" {
+		return nil, &Error{Code: "invalid_request", Message: "assertion is required."}
+	}
+
+	var out SignedAssertionResult
+	if err := c.doJSON(ctx, http.MethodPost, "/api/v1/verify/assertion", nil, map[string]string{"assertion": trimmed}, &out, false); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// FetchBrandButton fetches GET /api/v1/brand/button (official XO SVGs, variants, and sizes).
+func (c *Client) FetchBrandButton(ctx context.Context) (*BrandButtonSpec, error) {
+	var out BrandButtonSpec
+	if err := c.doJSON(ctx, http.MethodGet, "/api/v1/brand/button", nil, nil, &out, false); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ButtonScriptURL returns the canonical URL for /sdk/xelorra-button.js.
+func (c *Client) ButtonScriptURL() string {
+	return c.Issuer + "/sdk/xelorra-button.js"
 }
 
 // VerifyPassportToken verifies a short-lived rotating Digital Passport QR token without auth.

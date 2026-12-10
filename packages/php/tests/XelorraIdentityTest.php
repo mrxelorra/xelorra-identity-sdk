@@ -83,14 +83,27 @@ final class XelorraIdentityTest extends TestCase
         $this->assertSame('S256', $signInQuery['code_challenge_method']);
         $this->assertArrayNotHasKey('prompt', $signInQuery);
 
-        $signUp = $client->buildSignUpUrl(['loginHint' => 'username.2026']);
+        $signUp = $client->buildSignUpUrl([
+            'loginHint' => 'username.2026',
+            'nonce' => 'nonce_php_1',
+            'screenHint' => 'signup',
+        ]);
         parse_str((string) parse_url($signUp['url'], PHP_URL_QUERY), $signUpQuery);
 
         $this->assertSame('create', $signUpQuery['prompt']);
         $this->assertSame('username.2026', $signUpQuery['login_hint']);
+        $this->assertSame('nonce_php_1', $signUpQuery['nonce']);
+        $this->assertSame('signup', $signUpQuery['screen_hint']);
 
-        $logoutUrl = $client->buildLogoutUrl('https://acme.example.com/signed-out');
+        $logoutUrl = $client->buildLogoutUrl(
+            'https://acme.example.com/signed-out',
+            'st_php_logout',
+            'id_tok_php_1'
+        );
+        parse_str((string) parse_url($logoutUrl, PHP_URL_QUERY), $logoutQuery);
         $this->assertStringStartsWith('https://one.xelorra.app/oauth/logout?', $logoutUrl);
+        $this->assertSame('id_tok_php_1', $logoutQuery['id_token_hint']);
+        $this->assertSame('https://one.xelorra.app/sdk/xelorra-button.js', $client->getButtonScriptUrl());
     }
 
     public function testOAuthLifecycleIntrospectionKycAndPassportVerify(): void
@@ -153,6 +166,16 @@ final class XelorraIdentityTest extends TestCase
             }
 
             if (str_ends_with($url, '/api/v1/verify/assertion') && $method === 'POST') {
+                $decoded = json_decode((string) $body, true);
+                if (is_array($decoded) && isset($decoded['assertion'])) {
+                    return [
+                        'status' => 200,
+                        'body' => json_encode([
+                            'valid' => true,
+                            'payload' => ['sub' => 'xapp_php_123', 'verification_status' => 'verified'],
+                        ]),
+                    ];
+                }
                 return [
                     'status' => 200,
                     'body' => json_encode([
@@ -161,6 +184,18 @@ final class XelorraIdentityTest extends TestCase
                         'verification_reference' => 'xvr_987654321',
                         'verified_at' => '2026-11-26T00:00:00Z',
                         'credential_category' => 'nin',
+                    ]),
+                ];
+            }
+
+            if (str_ends_with($url, '/api/v1/brand/button')) {
+                return [
+                    'status' => 200,
+                    'body' => json_encode([
+                        'defaultLabel' => 'Continue with Xelorra',
+                        'whiteSvg' => '<svg>white</svg>',
+                        'obsidianSvg' => '<svg>obsidian</svg>',
+                        'cobaltSvg' => '<svg>cobalt</svg>',
                     ]),
                 ];
             }
@@ -235,6 +270,12 @@ final class XelorraIdentityTest extends TestCase
         $kyc = $client->verifyKycAssertion('xc_at_php_1');
         $this->assertSame('verified', $kyc['verification_status']);
         $this->assertSame('government_identity', $kyc['verification_type']);
+
+        $signed = $client->verifySignedAssertion('xas_php_valid');
+        $this->assertTrue($signed['valid']);
+
+        $brand = $client->fetchBrandButton();
+        $this->assertSame('Continue with Xelorra', $brand['defaultLabel']);
 
         $passport = $client->verifyPassportToken('qr_123');
         $this->assertSame('valid', $passport['status']);

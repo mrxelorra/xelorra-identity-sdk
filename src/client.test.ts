@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { createHash, createHmac } from "node:crypto";
 import {
   ALL_XELORRA_WEBHOOK_EVENTS,
+  XELORRA_BUTTON_APPROVED_LABELS,
+  XELORRA_BUTTON_DEFAULT_LABEL,
   XELORRA_SCOPES,
   XELORRA_SCOPE_CATALOG,
   XELORRA_WEBHOOK_EVENTS,
@@ -14,24 +16,31 @@ import {
   XelorraInsufficientScopeError,
   XelorraWebhookSignatureError,
   buildAuthorizeUrl,
+  buildLogoutUrl,
   buildSignInUrl,
   buildSignUpUrl,
   checkXidAvailability,
   computeWebhookSignature,
   createDisconnectGuard,
   createPkcePair,
+  createXelorraXoSvg,
   exchangeCodeForTokens,
+  fetchBrandButton,
   fetchDiscovery,
   fetchJwks,
   getUserInfo,
+  getXelorraBrandKitBaseUrl,
+  getXelorraButtonScriptUrl,
   introspectToken,
   isUserConnected,
   logout,
   parseWebhookEvent,
   refreshTokens,
+  resolveXelorraButtonStyles,
   revokeToken,
   verifyKycAssertion,
   verifyPassportToken,
+  verifySignedAssertion,
   verifyWebhookSignature,
 } from "./index.js";
 import * as reactEntry from "./react.js";
@@ -1089,7 +1098,147 @@ test("Package entrypoints export core, React, Express, and Next.js APIs cleanly"
   assert.equal(typeof reactEntry.XelorraProvider, "function");
   assert.equal(typeof reactEntry.useXelorraAuth, "function");
   assert.equal(typeof reactEntry.useXelorraCallback, "function");
+  assert.equal(typeof reactEntry.XelorraBrandMark, "function");
+  assert.equal(typeof reactEntry.XelorraContinueButton, "function");
   assert.equal(typeof reactEntry.XelorraAuthButton, "function");
   assert.equal(typeof reactEntry.XelorraSignInButton, "function");
   assert.equal(typeof reactEntry.XelorraSignUpButton, "function");
+});
+
+test("SDK Contract Lock Sections 2, 3, and 7: nonce, screen_hint, id_token_hint, signed assertion verify, and official brand button", async () => {
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url = String(input);
+    if (url.endsWith("/api/v1/verify/assertion") && init?.method === "POST") {
+      const parsed = JSON.parse(String(init.body)) as { assertion?: string };
+      if (parsed.assertion === "xas_valid_jwt") {
+        return new Response(
+          JSON.stringify({
+            valid: true,
+            payload: { sub: "xapp_123", verification_status: "verified" },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({ valid: false, error: "assertion_expired" }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+
+    if (url.endsWith("/api/v1/brand/button")) {
+      return new Response(
+        JSON.stringify({
+          defaultLabel: "Continue with Xelorra",
+          whiteSvg: "<svg>white</svg>",
+          obsidianSvg: "<svg>obsidian</svg>",
+          cobaltSvg: "<svg>cobalt</svg>",
+          scriptUrl: "https://one.xelorra.app/sdk/xelorra-button.js",
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+
+    return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
+  };
+
+  const client = new XelorraClient({
+    clientId: "acme-app",
+    redirectUri: "https://acme.example.com/auth/callback",
+    fetchImpl: mockFetch,
+  });
+
+  // Authorize params: nonce & screen_hint=signup
+  const { url: authUrl } = await client.buildAuthorizeUrl({
+    nonce: "nonce_abc123",
+    screenHint: "signup",
+    loginHint: "username.2026",
+  });
+  const parsedAuth = new URL(authUrl);
+  assert.equal(parsedAuth.searchParams.get("nonce"), "nonce_abc123");
+  assert.equal(parsedAuth.searchParams.get("screen_hint"), "signup");
+  assert.equal(parsedAuth.searchParams.get("login_hint"), "username.2026");
+
+  // Logout URL with id_token_hint
+  const logoutUrl = buildLogoutUrl(
+    { clientId: "acme-app" },
+    {
+      postLogoutRedirectUri: "https://acme.example.com/bye",
+      idTokenHint: "id_tok_123",
+      state: "st_logout",
+    },
+  );
+  const parsedLogout = new URL(logoutUrl);
+  assert.equal(parsedLogout.pathname, "/oauth/logout");
+  assert.equal(parsedLogout.searchParams.get("id_token_hint"), "id_tok_123");
+  assert.equal(
+    parsedLogout.searchParams.get("post_logout_redirect_uri"),
+    "https://acme.example.com/bye",
+  );
+
+  // Signed assertion verification ({ assertion } -> { valid, payload?, error? })
+  const validRes = await client.verifySignedAssertion("xas_valid_jwt");
+  assert.equal(validRes.valid, true);
+  assert.equal(validRes.payload?.verification_status, "verified");
+
+  const invalidRes = await verifySignedAssertion("xas_expired", { fetchImpl: mockFetch });
+  assert.equal(invalidRes.valid, false);
+  assert.equal(invalidRes.error, "assertion_expired");
+
+  // Section 7: Brand button endpoint, script URL, brand-kit URL, official styles, unique SVG defs IDs
+  const spec = await client.fetchBrandButton();
+  assert.equal(spec.defaultLabel, "Continue with Xelorra");
+  assert.ok(spec.whiteSvg && spec.obsidianSvg && spec.cobaltSvg);
+  assert.equal(
+    client.getButtonScriptUrl(),
+    "https://one.xelorra.app/sdk/xelorra-button.js",
+  );
+  assert.equal(
+    getXelorraButtonScriptUrl(),
+    "https://one.xelorra.app/sdk/xelorra-button.js",
+  );
+  assert.equal(
+    getXelorraBrandKitBaseUrl(),
+    "https://one.xelorra.app/assets/brand-kit/",
+  );
+  assert.equal(XELORRA_BUTTON_DEFAULT_LABEL, "Continue with Xelorra");
+  assert.deepEqual([...XELORRA_BUTTON_APPROVED_LABELS], [
+    "Continue with Xelorra",
+    "Sign in with Xelorra",
+    "Continue with Xelorra ID",
+  ]);
+
+  const obsidian = resolveXelorraButtonStyles({ variant: "obsidian", size: "sm", shape: "rounded" });
+  assert.equal(obsidian.backgroundColor, "#061121");
+  assert.equal(obsidian.iconColor, "#FFFFFF");
+  assert.equal(obsidian.heightPx, 40);
+  assert.equal(obsidian.borderRadiusPx, 12);
+
+  const light = resolveXelorraButtonStyles({ variant: "light", size: "md", shape: "pill" });
+  assert.equal(light.backgroundColor, "#FFFFFF");
+  assert.equal(light.iconColor, "#071426");
+  assert.equal(light.heightPx, 46);
+  assert.equal(light.borderRadiusPx, 9999);
+
+  const cobalt = resolveXelorraButtonStyles({ variant: "cobalt", size: "lg", shape: "rounded" });
+  assert.equal(cobalt.backgroundColor, "#1D4ED8");
+  assert.equal(cobalt.iconColor, "#FFFFFF");
+  assert.equal(cobalt.heightPx, 52);
+
+  // Backwards-compatible legacy variant="outline"
+  const legacyOutline = resolveXelorraButtonStyles({ variant: "outline", theme: "dark" });
+  assert.equal(legacyOutline.backgroundColor, "transparent");
+
+  // Two generated inline XO SVGs MUST have distinct <defs> IDs
+  const svgA = createXelorraXoSvg({ tone: "white" });
+  const svgB = createXelorraXoSvg({ tone: "obsidian" });
+  assert.ok(svgA.includes("<defs>"));
+  assert.ok(svgB.includes("<defs>"));
+  const idA = svgA.match(/id="([^"]+)"/)?.[1];
+  const idB = svgB.match(/id="([^"]+)"/)?.[1];
+  assert.ok(idA && idB);
+  assert.notEqual(idA, idB);
+
+  // Ensure direct fetchBrandButton functional export works
+  const standaloneSpec = await fetchBrandButton({ fetchImpl: mockFetch });
+  assert.equal(standaloneSpec.defaultLabel, "Continue with Xelorra");
 });

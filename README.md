@@ -26,10 +26,12 @@ Integrate OAuth 2.0 + OpenID Connect + PKCE (`S256`), direct new-user sign-up (`
 | Connection Introspection | `POST /oauth/introspect` (also `GET` with Bearer header) | Token + Client credentials |
 | Token Revocation | `POST /oauth/revoke` (RFC 7009) | Token + Client credentials |
 | Session Logout | `GET/POST /oauth/logout` | Browser redirect or optional Bearer token |
-| Reusable KYC Assertion | `POST /api/v1/verify/assertion` | `Bearer <access_token>` (KYC scope) |
+| Reusable KYC Assertion | `POST /api/v1/verify/assertion` | `Bearer <access_token>` or `{ assertion }` |
 | Public Passport QR Verify | `GET /api/v1/public/verify/:token` | Public (zero PII, logs scan) |
 | Selective Passport Verify | `GET /api/v1/verify/:token` | Public (zero PII) |
 | Memorable XID Check | `GET /api/v1/xid/check?username=<handle>` | Public |
+| Official Brand Button Spec | `GET /api/v1/brand/button` | Public (CORS, inline XO SVGs & sizes) |
+| Drop-In Button Script | `GET /sdk/xelorra-button.js` | Public (CORS, zero-dep widget) |
 
 ## 5-Minute Quickstarts
 
@@ -79,8 +81,8 @@ const client = new XelorraClient({
 export function AuthButtons() {
   return (
     <XelorraProvider client={client}>
-      <XelorraSignInButton theme="dark" variant="solid" />
-      <XelorraSignUpButton theme="dark" variant="outline" />
+      <XelorraSignInButton variant="obsidian" size="md" shape="rounded" />
+      <XelorraSignUpButton variant="cobalt" size="md" shape="rounded" />
     </XelorraProvider>
   );
 }
@@ -220,6 +222,7 @@ signUpURL, pkce, _ := client.BuildSignUpURL(nil)
 - **[Two-Way Connection Sync](docs/TWO_WAY_SYNC.md)**: Combining `connection.revoked` webhooks, `POST /oauth/introspect`, `401 access_revoked` handling, and `POST /oauth/revoke`.
 - **[Scopes & Reusable KYC](docs/SCOPES_AND_KYC.md)**: All 14 locked v1.0.3 scopes, pairwise `sub` isolation, NDPA consent withdrawal, and `POST /api/v1/verify/assertion`.
 - **[Signed Webhooks](docs/WEBHOOKS.md)**: All 11 locked v1.0.3 webhook events, `t=<ts>,v1=<hex>` signature verification in Node.js, PHP, Python, and Go, and replay protection.
+- **[Official "Continue with Xelorra" Button](docs/BRAND_BUTTON.md)**: Embedded Signature XO logo mark, `obsidian` / `light` / `cobalt` variants, `GET /api/v1/brand/button`, and zero-dep `/sdk/xelorra-button.js`.
 - **[Digital Passport QR Verification](docs/PASSPORT_VERIFICATION.md)**: Zero-auth, zero-PII verification via `/api/v1/public/verify/:token` and `/api/v1/verify/:token`, plus memorable XID availability checks.
 - **[PHP Integration Guide](docs/PHP_INTEGRATION.md)**: Vanilla PHP, Laravel, WordPress, and Symfony.
 - **[Python Integration Guide](docs/PYTHON_INTEGRATION.md)**: FastAPI, Django, and Flask.
