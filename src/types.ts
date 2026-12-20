@@ -1,4 +1,8 @@
-import type { XelorraScope, XelorraWebhookEventType } from "./constants.js";
+import type {
+  XelorraCreditTier,
+  XelorraScope,
+  XelorraWebhookEventType,
+} from "./constants.js";
 
 export type XelorraEnvironment = "development" | "staging" | "production";
 
@@ -8,6 +12,18 @@ export type XelorraEnvironment = "development" | "staging" | "production";
  * to Xelorra ID registration before returning to the OAuth consent screen.
  */
 export type XelorraPrompt = "login" | "consent" | "create" | "none";
+
+/** Supported authorization response modes (Contract Lock Section 9). */
+export type XelorraResponseMode = "query" | "web_message";
+
+/** Supported authorization display hints (Contract Lock Section 9). */
+export type XelorraDisplayMode = "page" | "popup";
+
+/** Button UX mode (`"redirect"` default or `"popup"`). */
+export type XelorraUxMode = "redirect" | "popup";
+
+/** Official standalone Xelorra Signature XO logo variants matching `/api/v1/brand/button`. */
+export type XelorraLogoVariant = "white" | "obsidian" | "cobalt";
 
 /**
  * Configuration options for initializing `XelorraClient` or calling
@@ -23,9 +39,16 @@ export interface XelorraClientConfig {
   redirectUri?: string;
   /**
    * Optional confidential client secret for server-side token exchange,
-   * refresh, introspection, or revocation calls. Never expose in browser bundles.
+   * refresh, introspection, revocation, or partner task completion calls.
+   * Never expose in browser bundles.
    */
   clientSecret?: string;
+  /**
+   * Optional webhook / partner signing secret (`whsec_...`) used by server-side
+   * `completePartnerTask` calls when signing with `X-Xelorra-Signature`.
+   * Never expose in browser bundles.
+   */
+  signingSecret?: string;
   /** Base URL of the Xelorra Identity issuer. Defaults to `"https://one.xelorra.app"`. */
   issuer?: string;
   /** Alias for `issuer`. Takes effect when `issuer` is omitted. */
@@ -71,6 +94,8 @@ export interface XelorraDiscoveryDocument {
   jwks_uri: string;
   scopes_supported: string[];
   code_challenge_methods_supported: string[];
+  response_modes_supported?: string[];
+  fedcm_config_endpoint?: string;
   [key: string]: unknown;
 }
 
@@ -111,13 +136,40 @@ export interface AuthorizeUrlOptions {
   screenHint?: "signup" | "login" | (string & {});
   /** Optional email or memorable XID (`username` or `username.2026`) hint. */
   loginHint?: string;
+  /** Optional OAuth response mode (`"query"` default or `"web_message"` for popup/silent auth). */
+  responseMode?: XelorraResponseMode;
+  /** Optional display mode (`"page"` or `"popup"`). */
+  display?: XelorraDisplayMode;
   /** Additional custom query parameters appended to `/oauth/authorize`. */
   extraParams?: Record<string, string>;
 }
 
+/** Options accepted by `loginWithPopup`. */
+export interface PopupLoginOptions extends AuthorizeUrlOptions {
+  /** Popup window width in CSS pixels. Defaults to `480`. */
+  width?: number;
+  /** Popup window height in CSS pixels. Defaults to `680`. */
+  height?: number;
+  /** Maximum time in ms to wait for popup completion before timing out. Defaults to `300000` (5 min). */
+  timeoutMs?: number;
+  /** Optional popup window name. Defaults to `"xelorra_oauth_popup"`. */
+  windowName?: string;
+}
+
+/** PostMessage callback payload posted by `https://one.xelorra.app` during `web_message` flows. */
+export interface XelorraPopupCallbackMessage {
+  type: "xelorra:oauth:callback";
+  code?: string;
+  state?: string | null;
+  redirect_to?: string;
+  error?: string;
+  error_description?: string;
+  exhausted_tiers?: XelorraCreditTier[];
+}
+
 /** Options accepted by `exchangeCodeForTokens`. */
 export interface ExchangeCodeOptions {
-  /** Authorization code returned on the redirect callback. */
+  /** Authorization code returned on the redirect or popup callback. */
   code: string;
   /** PKCE `code_verifier` matching the `code_challenge` sent to `/oauth/authorize`. */
   codeVerifier: string;
@@ -305,16 +357,145 @@ export type XelorraBrandButtonShape = "rounded" | "pill";
 
 /** Public brand button specification returned by `GET /api/v1/brand/button`. */
 export interface XelorraBrandButtonSpec {
+  brand?: string;
+  issuer?: string;
+  version?: string;
+  defaultLabel?: string;
+  recommendedLabels?: string[];
+  labels?: string[];
+  logos?: {
+    whiteSvg?: string;
+    obsidianSvg?: string;
+    cobaltSvg?: string;
+    urls?: {
+      masterSvg?: string;
+      whiteSvg?: string;
+      obsidianSvg?: string;
+      appIconDarkPng?: string;
+      appIconLightPng?: string;
+      [key: string]: string | undefined;
+    };
+  };
+  /** Backwards-compatible top-level SVG fields. */
   whiteSvg?: string;
   obsidianSvg?: string;
   cobaltSvg?: string;
-  defaultLabel?: string;
-  labels?: string[];
   variants?: Record<string, unknown> | string[];
   sizes?: Record<string, unknown> | string[];
   shapes?: Record<string, unknown> | string[];
   assets?: Record<string, string>;
   scriptUrl?: string;
+  [key: string]: unknown;
+}
+
+/** Options for pushing partner task completion via `POST /api/v1/partners/tasks/:taskId/complete` (Section 8). */
+export interface CompletePartnerTaskOptions {
+  /** Partner task identifier created in Xelorra Developer Console. */
+  taskId: string;
+  /** Pairwise `sub` (or member identifier) of the user who completed the task. */
+  sub: string;
+  /** Optional partner OAuth `client_id` (defaults to `client.clientId`). */
+  clientId?: string;
+  /** Optional idempotency / external reference ID from your system. */
+  externalReference?: string;
+  /** Optional structured verification proof metadata. */
+  proof?: Record<string, unknown>;
+  /**
+   * Optional webhook signing secret (`whsec_...`) to authenticate the request via
+   * `X-Xelorra-Signature: t=<unix>,v1=<hmac_sha256>`. Falls back to client `signingSecret`,
+   * `clientSecret` (`x-xelorra-client-secret`), or explicit `clientSecret` option.
+   */
+  signingSecret?: string;
+  /** Optional confidential client secret if authenticating without `signingSecret`. */
+  clientSecret?: string;
+  /** Optional explicit Unix timestamp in seconds for deterministic signing in tests. */
+  timestampSeconds?: number;
+  /** Optional issuer override when calling the standalone helper. */
+  issuer?: string;
+  /** Optional alias for `issuer`. */
+  baseUrl?: string;
+  /** Optional custom `fetch` implementation. */
+  fetchImpl?: typeof fetch;
+}
+
+/** Response returned by `POST /api/v1/partners/tasks/:taskId/complete` (Section 8). */
+export interface XelorraPartnerTaskCompletionResult {
+  verified?: boolean;
+  completed?: boolean;
+  already_completed?: boolean;
+  task_id?: string;
+  sub?: string;
+  points_awarded?: number;
+  external_reference?: string | null;
+  [key: string]: unknown;
+}
+
+/** Outbound signed request sent by Xelorra One when polling a partner task endpoint (Section 8). */
+export interface XelorraPartnerTaskPollRequest {
+  event: "partner_task.verify" | (string & {});
+  task_id: string;
+  client_id: string;
+  app_slug?: string;
+  sub: string;
+  pairwise_sub?: string;
+  dry_run?: boolean;
+  checked_at: string;
+  [key: string]: unknown;
+}
+
+/** Expected JSON response from a partner's outbound task verification endpoint (Section 8). */
+export interface XelorraPartnerTaskPollResponse {
+  completed: boolean;
+  reference?: string;
+  message?: string;
+}
+
+/** Public 3-tier billing pricing response from `GET /api/v1/billing/pricing/public` (Section 8). */
+export interface XelorraPublicBillingPricing {
+  tiers?: Record<string, unknown> | unknown[];
+  paymentRails?: unknown[];
+  currency?: string;
+  [key: string]: unknown;
+}
+
+/** Additive pre-flight metering status returned by `GET /api/v1/oauth/clients/:clientId?scope=...` (Section 8). */
+export interface XelorraMeteringStatus {
+  allowed: boolean;
+  exhaustedTiers: XelorraCreditTier[];
+  userMessage?: string;
+}
+
+/** Public OAuth client metadata with additive Section 8 `meteringStatus`. */
+export interface XelorraOAuthClientPublicInfo {
+  clientId?: string;
+  client_id?: string;
+  name?: string;
+  meteringStatus?: XelorraMeteringStatus;
+  [key: string]: unknown;
+}
+
+/** Payload delivered with `credits.low_balance` webhook events (Section 8). */
+export interface XelorraCreditsLowBalanceEventData {
+  tier: XelorraCreditTier;
+  balance: number;
+  threshold: number;
+  [key: string]: unknown;
+}
+
+/** Payload delivered with `credits.exhausted` webhook events (Section 8). */
+export interface XelorraCreditsExhaustedEventData {
+  exhausted_tiers: XelorraCreditTier[];
+  requested_scopes: string[];
+  [key: string]: unknown;
+}
+
+/** Payload delivered with `partner_task.verified` webhook events (Section 8). */
+export interface XelorraPartnerTaskVerifiedEventData {
+  task_id: string;
+  sub: string;
+  points_awarded: number;
+  verification_channel: "partner_push" | "xelorra_endpoint_poll" | (string & {});
+  external_reference: string | null;
   [key: string]: unknown;
 }
 
@@ -459,6 +640,21 @@ export type XelorraWebhookTestWebhookEvent = XelorraWebhookEnvelope<
   Record<string, unknown>
 >;
 
+export type XelorraCreditsLowBalanceWebhookEvent = XelorraWebhookEnvelope<
+  "credits.low_balance",
+  XelorraCreditsLowBalanceEventData
+>;
+
+export type XelorraCreditsExhaustedWebhookEvent = XelorraWebhookEnvelope<
+  "credits.exhausted",
+  XelorraCreditsExhaustedEventData
+>;
+
+export type XelorraPartnerTaskVerifiedWebhookEvent = XelorraWebhookEnvelope<
+  "partner_task.verified",
+  XelorraPartnerTaskVerifiedEventData
+>;
+
 /** Backwards-compatible union supporting both canonical `connection.revoked` and legacy `user.access_revoked`. */
 export type XelorraAccessRevokedWebhookEvent = XelorraWebhookEnvelope<
   "connection.revoked" | "user.access_revoked",
@@ -495,6 +691,9 @@ export type XelorraWebhookEvent =
   | XelorraPassportTokenRevokedWebhookEvent
   | XelorraSessionRevokedWebhookEvent
   | XelorraWebhookTestWebhookEvent
+  | XelorraCreditsLowBalanceWebhookEvent
+  | XelorraCreditsExhaustedWebhookEvent
+  | XelorraPartnerTaskVerifiedWebhookEvent
   | XelorraAccessRevokedWebhookEvent
   | XelorraPermissionsUpdatedWebhookEvent
   | XelorraAccountSuspendedWebhookEvent
@@ -502,7 +701,7 @@ export type XelorraWebhookEvent =
   | XelorraWebhookEnvelope<XelorraWebhookEventType, Record<string, unknown>>
   | XelorraWebhookEnvelope<string, Record<string, unknown>>;
 
-/** Options object for `verifyWebhookSignature` and `parseWebhookEvent`. */
+/** Options object for `verifyWebhookSignature`, `parseWebhookEvent`, and `verifyPartnerTaskPollRequest`. */
 export interface VerifyWebhookOptions {
   /** Exact raw request payload string or bytes before JSON parsing. */
   rawBody: string | Uint8Array;
@@ -514,4 +713,82 @@ export interface VerifyWebhookOptions {
   toleranceSeconds?: number;
   /** Optional current Unix timestamp in seconds (primarily for deterministic unit testing). */
   nowSeconds?: number;
+}
+
+/** Options for W3C FedCM Web One Tap (`signInWithOneTap`, Contract Lock Section 9). */
+export interface XelorraOneTapOptions {
+  /** Partner OAuth 2.0 `client_id` registered on Xelorra One. */
+  clientId: string;
+  /** Optional cryptographic nonce bound to the returned ES256 `id_token`. */
+  nonce?: string;
+  /** When `true`, sets `mediation: "silent"` to auto-sign-in returning users without prompting. */
+  autoSelect?: boolean;
+  /** Explicit Credential Management API mediation (`"optional" | "required" | "silent"`). */
+  mediation?: "optional" | "required" | "silent";
+  /** Optional FedCM UX context hint (`"signin" | "signup" | "use" | "continue"`). */
+  context?: "signin" | "signup" | "use" | "continue";
+  /** Optional email or XID login hint for filtering accounts. */
+  loginHint?: string;
+  /** Optional AbortSignal to cancel the One Tap prompt. */
+  signal?: AbortSignal;
+  /** Base URL of the Xelorra Identity issuer. Defaults to `"https://one.xelorra.app"`. */
+  issuer?: string;
+  /** Alias for `issuer`. */
+  baseUrl?: string;
+}
+
+/** Result returned by `signInWithOneTap`. */
+export interface XelorraOneTapResult {
+  /** ES256 OIDC `id_token` issued by `POST /api/v1/fedcm/id-assertion`. */
+  token: string;
+  /** Alias for `token` for ergonomic OIDC consumption. */
+  idToken: string;
+  /** Whether the browser selected the account automatically without user interaction. */
+  isAutoSelected?: boolean;
+  /** Raw `IdentityCredential` returned by `navigator.credentials.get(...)`. */
+  credential: unknown;
+}
+
+/** Options for `disconnectOneTap` (`IdentityCredential.disconnect`, Contract Lock Section 9). */
+export interface XelorraDisconnectOneTapOptions {
+  /** Partner OAuth 2.0 `client_id`. */
+  clientId: string;
+  /** Account identifier (`sub`, `xid`, or email hint) to disconnect from One Tap. */
+  accountHint: string;
+  /** Base URL of the Xelorra Identity issuer. Defaults to `"https://one.xelorra.app"`. */
+  issuer?: string;
+  /** Alias for `issuer`. */
+  baseUrl?: string;
+}
+
+/** Options for silent session checks (`checkSessionSilently`, Contract Lock Section 9). */
+export interface XelorraSilentSessionOptions {
+  /** Scopes to check silently. Defaults to client scopes. */
+  scopes?: (XelorraScope | (string & {}))[];
+  /** Override redirect URI registered for this client. */
+  redirectUri?: string;
+  /** Optional OIDC nonce. */
+  nonce?: string;
+  /** Optional login hint. */
+  loginHint?: string;
+  /** Timeout in ms waiting for silent `web_message` response. Defaults to `8000`. */
+  timeoutMs?: number;
+  /**
+   * Optional clean fallback when silent auth returns `login_required`, `consent_required`,
+   * or `interaction_required` (for example when FedCM isn't supported).
+   */
+  fallback?: "none" | "popup" | "redirect";
+  /** Optional popup options when `fallback: "popup"` is selected. */
+  popupOptions?: PopupLoginOptions;
+}
+
+/** Result returned by `checkSessionSilently`. */
+export interface XelorraSilentSessionResult {
+  authenticated: boolean;
+  tokens?: XelorraTokenSet;
+  user?: XelorraUserClaims;
+  error?: string;
+  errorDescription?: string;
+  /** `true` when silent auth requires user interaction (popup or redirect recommended). */
+  fallbackRecommended?: boolean;
 }

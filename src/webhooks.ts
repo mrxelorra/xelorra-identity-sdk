@@ -5,7 +5,11 @@ import {
   XELORRA_SIGNATURE_HEADER,
 } from "./constants.js";
 import { XelorraWebhookSignatureError } from "./errors.js";
-import type { VerifyWebhookOptions, XelorraWebhookEvent } from "./types.js";
+import type {
+  VerifyWebhookOptions,
+  XelorraPartnerTaskPollRequest,
+  XelorraWebhookEvent,
+} from "./types.js";
 
 export { XELORRA_EVENT_HEADER, XELORRA_EVENT_ID_HEADER, XELORRA_SIGNATURE_HEADER };
 
@@ -326,4 +330,67 @@ export async function parseWebhookEvent(
   }
 
   return parsed as XelorraWebhookEvent;
+}
+
+/**
+ * Verifies an outbound Xelorra One partner task verification poll (`endpoint_poll` / `both`,
+ * SDK Contract Lock Section 8) signed with `X-Xelorra-Signature: t=<unix>,v1=<hmac_sha256>`.
+ *
+ * Returns the parsed `XelorraPartnerTaskPollRequest` (`{ event: "partner_task.verify", task_id,
+ * client_id, app_slug, sub, pairwise_sub, dry_run, checked_at }`) so your endpoint can verify
+ * completion and respond `200 OK` with `{ completed: boolean, reference?: string, message?: string }`.
+ *
+ * Throws `XelorraWebhookSignatureError` on missing, malformed, expired, or invalid signatures.
+ */
+export async function verifyPartnerTaskPollRequest(
+  options: VerifyWebhookOptions,
+): Promise<XelorraPartnerTaskPollRequest>;
+export async function verifyPartnerTaskPollRequest(
+  rawBody: string | Uint8Array,
+  signatureHeader: string | null | undefined,
+  signingSecret: string,
+  toleranceSeconds?: number,
+): Promise<XelorraPartnerTaskPollRequest>;
+export async function verifyPartnerTaskPollRequest(
+  first: VerifyWebhookOptions | string | Uint8Array,
+  signatureHeader?: string | null,
+  signingSecret?: string,
+  toleranceSeconds?: number,
+): Promise<XelorraPartnerTaskPollRequest> {
+  const options = normalizeWebhookArgs(first, signatureHeader, signingSecret, toleranceSeconds);
+  const check = await verifySignatureInternal(options);
+  if (!check.ok) {
+    throw new XelorraWebhookSignatureError(
+      check.errorCode ?? "invalid_signature",
+      check.errorMessage ?? "X-Xelorra-Signature verification failed.",
+    );
+  }
+
+  const bodyText = rawBodyToString(options.rawBody);
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(bodyText);
+  } catch {
+    throw new XelorraWebhookSignatureError(
+      "invalid_payload",
+      "Partner task poll payload is not valid JSON.",
+    );
+  }
+
+  const record = parsed as Record<string, unknown> | null;
+  if (
+    !record ||
+    typeof record !== "object" ||
+    typeof record.task_id !== "string" ||
+    typeof record.sub !== "string" ||
+    typeof record.event !== "string"
+  ) {
+    throw new XelorraWebhookSignatureError(
+      "invalid_payload",
+      "Partner task poll payload must include string 'event', 'task_id', and 'sub' fields.",
+    );
+  }
+
+  return record as XelorraPartnerTaskPollRequest;
 }

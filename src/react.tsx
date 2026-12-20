@@ -12,20 +12,25 @@ import {
 } from "react";
 import {
   XELORRA_BUTTON_DEFAULT_LABEL,
+  XELORRA_LOGO_FILLS,
+  XELORRA_XO_PATHS,
   resolveXelorraButtonStyles,
 } from "./brand.js";
 import type { XelorraClient } from "./client.js";
 import { XelorraAccessRevokedError } from "./errors.js";
 import type {
   AuthorizeUrlOptions,
+  PopupLoginOptions,
   XelorraBrandButtonShape,
   XelorraBrandButtonSize,
   XelorraBrandButtonVariant,
   XelorraIntrospectionResult,
   XelorraKycAssertion,
+  XelorraLogoVariant,
   XelorraLogoutResult,
   XelorraTokenSet,
   XelorraUserClaims,
+  XelorraUxMode,
 } from "./types.js";
 
 /** React context value exposed by `useXelorraAuth()`. */
@@ -37,6 +42,9 @@ export interface XelorraContextValue {
   isLoading: boolean;
   error: Error | null;
   loginWithRedirect: (options?: AuthorizeUrlOptions) => Promise<void>;
+  loginWithPopup: (
+    options?: PopupLoginOptions,
+  ) => Promise<{ tokens: XelorraTokenSet; user: XelorraUserClaims }>;
   signIn: (options?: AuthorizeUrlOptions) => Promise<void>;
   signUp: (options?: Omit<AuthorizeUrlOptions, "prompt">) => Promise<void>;
   handleCallback: (url?: string) => Promise<XelorraUserClaims>;
@@ -97,6 +105,28 @@ export function XelorraProvider({
       }
     },
     [client],
+  );
+
+  const loginWithPopup = useCallback(
+    async (options?: PopupLoginOptions) => {
+      setError(null);
+      setIsLoading(true);
+      try {
+        const result = await client.loginWithPopup(options);
+        setTokens(result.tokens);
+        setUser(result.user);
+        return result;
+      } catch (err) {
+        handlePotentialRevocation(err);
+        const normalized =
+          err instanceof Error ? err : new Error("Failed to complete Xelorra popup login.");
+        setError(normalized);
+        throw normalized;
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [client, handlePotentialRevocation],
   );
 
   const signUp = useCallback(
@@ -186,6 +216,7 @@ export function XelorraProvider({
       isLoading,
       error,
       loginWithRedirect,
+      loginWithPopup,
       signIn: loginWithRedirect,
       signUp,
       handleCallback,
@@ -202,6 +233,7 @@ export function XelorraProvider({
       isLoading,
       error,
       loginWithRedirect,
+      loginWithPopup,
       signUp,
       handleCallback,
       refreshSession,
@@ -265,65 +297,116 @@ export function useXelorraCallback(options?: UseXelorraCallbackOptions): {
   return { isLoading, user, error };
 }
 
-export interface XelorraBrandMarkProps {
-  /** Icon tone matching the button surface (`"white"` on obsidian/cobalt, `"obsidian"` on light, or `"cobalt"`). */
-  tone?: "white" | "obsidian" | "cobalt";
+export interface XelorraLogoProps {
+  /** Official logo color variant matching `/api/v1/brand/button` (`"white"`, `"obsidian"`, or `"cobalt"`). */
+  variant?: XelorraLogoVariant;
+  /** Alias for `variant` preserved for backwards compatibility with `<XelorraBrandMark />`. */
+  tone?: XelorraLogoVariant;
   /** Width and height in pixels. Defaults to `20`. */
   size?: number;
   className?: string;
+  /** Optional accessible label; when omitted, the SVG is marked `aria-hidden="true"`. */
+  "aria-label"?: string;
 }
 
 /**
- * Official inline Xelorra Signature XO vector mark with unique per-instance `<defs>` IDs
- * so multiple buttons on the same page never collide.
+ * Official standalone Xelorra Signature XO vector mark matching
+ * `GET https://one.xelorra.app/api/v1/brand/button`, with unique per-instance `<defs>` IDs
+ * via React `useId()` so multiple logos or buttons on the same page never collide.
  */
-export function XelorraBrandMark({
-  tone = "white",
+export function XelorraLogo({
+  variant,
+  tone,
   size = 20,
   className,
-}: XelorraBrandMarkProps) {
+  "aria-label": ariaLabel,
+}: XelorraLogoProps) {
   const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const gradId = `xelorra-xo-grad-${reactId}`;
-  const clipId = `xelorra-xo-clip-${reactId}`;
-
-  const strokeColor =
-    tone === "obsidian" ? "#071426" : tone === "cobalt" ? "#1D4ED8" : "#FFFFFF";
-  const accentStop =
-    tone === "obsidian" ? "#1D4ED8" : tone === "cobalt" ? "#60A5FA" : "#93C5FD";
+  const resolvedVariant: XelorraLogoVariant = variant ?? tone ?? "white";
+  const fill = XELORRA_LOGO_FILLS[resolvedVariant] ?? XELORRA_LOGO_FILLS.white;
+  const uid = `xelorra-xo-${resolvedVariant}-${reactId}`;
 
   return (
     <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 1024 1024"
       width={size}
       height={size}
-      viewBox="0 0 32 32"
       fill="none"
-      aria-hidden="true"
+      aria-hidden={ariaLabel ? undefined : true}
+      aria-label={ariaLabel}
+      role={ariaLabel ? "img" : undefined}
+      focusable="false"
       className={className}
     >
       <defs>
-        <linearGradient id={gradId} x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor={strokeColor} />
-          <stop offset="100%" stopColor={accentStop} />
-        </linearGradient>
-        <clipPath id={clipId}>
-          <rect width="32" height="32" rx="6" />
+        <path id={`${uid}-ring`} d={XELORRA_XO_PATHS.oRing} />
+        <path id={`${uid}-xl`} d={XELORRA_XO_PATHS.xLeft} />
+        <path id={`${uid}-xtr`} d={XELORRA_XO_PATHS.xTopRight} />
+        <path id={`${uid}-xbr`} d={XELORRA_XO_PATHS.xBottomRight} />
+        <clipPath id={`${uid}-clip`}>
+          <path d={XELORRA_XO_PATHS.brClip} />
         </clipPath>
+        <mask id={`${uid}-rmask`}>
+          <rect width="1024" height="1024" fill="#FFFFFF" />
+          <use
+            href={`#${uid}-xl`}
+            fill="#000000"
+            stroke="#000000"
+            strokeWidth="26"
+            strokeLinejoin="round"
+          />
+          <use
+            href={`#${uid}-xtr`}
+            fill="#000000"
+            stroke="#000000"
+            strokeWidth="26"
+            strokeLinejoin="round"
+          />
+        </mask>
+        <mask id={`${uid}-brmask`}>
+          <rect width="1024" height="1024" fill="#FFFFFF" />
+          <g clipPath={`url(#${uid}-clip)`}>
+            <use
+              href={`#${uid}-ring`}
+              fill="#000000"
+              stroke="#000000"
+              strokeWidth="26"
+              fillRule="evenodd"
+            />
+          </g>
+        </mask>
       </defs>
-      <g clipPath={`url(#${clipId})`}>
-        <path
-          d="M5 7L12.5 16L5 25H8.8L14.4 18.2L20 25H23.8L16.3 16L23.8 7H20L14.4 13.8L8.8 7H5Z"
-          fill={strokeColor}
-        />
-        <circle cx="24.2" cy="16" r="4.6" stroke={`url(#${gradId})`} strokeWidth="2.6" />
-      </g>
+      <use href={`#${uid}-ring`} fill={fill} fillRule="evenodd" mask={`url(#${uid}-rmask)`} />
+      <use href={`#${uid}-xbr`} fill={fill} mask={`url(#${uid}-brmask)`} />
+      <use href={`#${uid}-xl`} fill={fill} />
+      <use href={`#${uid}-xtr`} fill={fill} />
     </svg>
   );
+}
+
+export type XelorraBrandMarkProps = XelorraLogoProps;
+
+/**
+ * Backwards-compatible alias for `<XelorraLogo />` rendering the official Xelorra Signature XO mark.
+ */
+export function XelorraBrandMark(props: XelorraBrandMarkProps) {
+  return <XelorraLogo {...props} />;
 }
 
 export interface XelorraAuthButtonProps {
   client?: XelorraClient;
   /** Choose `"signin"` (default) or `"signup"` (sets `prompt=create` for new Xelorra IDs). */
   mode?: "signin" | "signup";
+  /**
+   * Authorization UX mode: `"redirect"` (default full-page redirect) or `"popup"`
+   * (`response_mode=web_message&display=popup` with in-place token exchange).
+   */
+  ux_mode?: XelorraUxMode;
+  /** CamelCase alias for `ux_mode`. */
+  uxMode?: XelorraUxMode;
+  /** Optional popup window dimensions/timeout overrides when `ux_mode="popup"`. */
+  popupOptions?: Pick<PopupLoginOptions, "width" | "height" | "timeoutMs" | "windowName">;
   /**
    * Button label. Defaults to `"Continue with Xelorra"` for sign-in (approved alternatives:
    * `"Sign in with Xelorra"`, `"Continue with Xelorra ID"`) and `"Sign up with Xelorra"` for sign-up.
@@ -341,6 +424,8 @@ export interface XelorraAuthButtonProps {
   /** Official Section 7 corner shapes: `"rounded"` (`12px`, default) or `"pill"` (`9999px`). */
   shape?: XelorraBrandButtonShape;
   showLogo?: boolean;
+  /** Renders the button at 100% container width when `true`. */
+  fullWidth?: boolean;
   scopes?: string[];
   loginHint?: string;
   /** Optional OIDC `nonce` forwarded to `/oauth/authorize`. */
@@ -349,57 +434,79 @@ export interface XelorraAuthButtonProps {
   screenHint?: "signup" | "login" | (string & {});
   className?: string;
   disabled?: boolean;
+  /** Invoked when `ux_mode="popup"` completes successfully with tokens and user claims. */
+  onSuccess?: (result: { tokens: XelorraTokenSet; user: XelorraUserClaims }) => void;
   onError?: (error: Error) => void;
 }
 
 /**
- * Official "Continue with Xelorra" sign-in or sign-up button that embeds the Signature XO
- * vector mark inline and starts the PKCE `S256` redirect flow.
- * Set `mode="signup"` to send new users directly to Xelorra ID registration (`prompt=create`).
+ * Official "Continue with Xelorra" sign-in or sign-up button that embeds the canonical
+ * Signature XO vector mark inline and supports both PKCE `S256` redirect mode and
+ * `ux_mode="popup"` (`response_mode=web_message&display=popup`).
  */
 export function XelorraAuthButton({
   client: explicitClient,
   mode = "signin",
+  ux_mode,
+  uxMode,
+  popupOptions,
   label,
   theme,
   variant,
   size = "md",
   shape = "rounded",
   showLogo = true,
+  fullWidth = false,
   scopes,
   loginHint,
   nonce,
   screenHint,
   className,
   disabled = false,
+  onSuccess,
   onError,
 }: XelorraAuthButtonProps) {
   const ctx = useContext(XelorraAuthContext);
   const [busy, setBusy] = useState(false);
 
+  const resolvedUxMode: XelorraUxMode = ux_mode ?? uxMode ?? "redirect";
   const resolvedLabel =
     label ?? (mode === "signup" ? "Sign up with Xelorra" : XELORRA_BUTTON_DEFAULT_LABEL);
 
   const resolvedStyle = resolveXelorraButtonStyles({ variant, theme, size, shape });
-  const iconTone: "white" | "obsidian" =
-    resolvedStyle.iconColor === "#071426" ? "obsidian" : "white";
 
   const style: CSSProperties = {
-    display: "inline-flex",
+    display: fullWidth ? "flex" : "inline-flex",
+    width: fullWidth ? "100%" : "auto",
     alignItems: "center",
     justifyContent: "center",
-    gap: "10px",
+    gap: `${resolvedStyle.gapPx}px`,
     minHeight: `${resolvedStyle.heightPx}px`,
     padding: `0 ${resolvedStyle.paddingX}px`,
     borderRadius: `${resolvedStyle.borderRadiusPx}px`,
     fontSize: `${resolvedStyle.fontSizePx}px`,
     fontWeight: 600,
+    letterSpacing: "-0.01em",
+    lineHeight: 1,
     cursor: disabled || busy ? "not-allowed" : "pointer",
     opacity: disabled || busy ? 0.65 : 1,
-    transition: "opacity 140ms ease, background-color 140ms ease",
+    transition: "opacity 140ms ease, background-color 140ms ease, box-shadow 140ms ease",
     backgroundColor: resolvedStyle.backgroundColor,
     color: resolvedStyle.color,
     border: resolvedStyle.border,
+    boxShadow: resolvedStyle.boxShadow,
+  };
+
+  const badgeStyle: CSSProperties = {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: `${resolvedStyle.badgePx}px`,
+    height: `${resolvedStyle.badgePx}px`,
+    borderRadius: shape === "pill" ? "9999px" : "8px",
+    backgroundColor: resolvedStyle.logoBadgeBackground,
+    border: `1px solid ${resolvedStyle.logoBadgeBorder}`,
+    flexShrink: 0,
   };
 
   const handleClick = async () => {
@@ -411,8 +518,28 @@ export function XelorraAuthButton({
       onError?.(err);
       return;
     }
+
     setBusy(true);
     try {
+      if (resolvedUxMode === "popup") {
+        const popupReq: PopupLoginOptions = {
+          ...popupOptions,
+          scopes,
+          loginHint,
+          nonce,
+          ...(mode === "signup"
+            ? { prompt: "create" as const, screenHint: screenHint ?? "signup" }
+            : { screenHint }),
+        };
+        const result =
+          !explicitClient && ctx
+            ? await ctx.loginWithPopup(popupReq)
+            : await activeClient.loginWithPopup(popupReq);
+        onSuccess?.(result);
+        setBusy(false);
+        return;
+      }
+
       if (mode === "signup") {
         await activeClient.signUp({ scopes, loginHint, nonce, screenHint: screenHint ?? "signup" });
       } else {
@@ -435,16 +562,32 @@ export function XelorraAuthButton({
       data-xelorra-variant={resolvedStyle.variant}
       data-xelorra-size={size}
       data-xelorra-shape={shape}
+      data-xelorra-ux-mode={resolvedUxMode}
       onClick={() => void handleClick()}
     >
-      {showLogo && <XelorraBrandMark tone={iconTone} size={resolvedStyle.iconSizePx} />}
-      <span>{busy ? "Redirecting to Xelorra..." : resolvedLabel}</span>
+      {showLogo && (
+        <span aria-hidden="true" style={className ? undefined : badgeStyle}>
+          <XelorraLogo variant={resolvedStyle.logoTone} size={resolvedStyle.iconSizePx} />
+        </span>
+      )}
+      <span>
+        {busy
+          ? resolvedUxMode === "popup"
+            ? "Connecting to Xelorra..."
+            : "Redirecting to Xelorra..."
+          : resolvedLabel}
+      </span>
     </button>
   );
 }
 
 /** Dedicated official "Continue with Xelorra" button component. */
 export function XelorraContinueButton(props: Omit<XelorraAuthButtonProps, "mode">) {
+  return <XelorraAuthButton {...props} mode="signin" />;
+}
+
+/** Official v1.2 alias for `<XelorraContinueButton />` ("Continue with Xelorra"). */
+export function ContinueWithXelorraButton(props: Omit<XelorraAuthButtonProps, "mode">) {
   return <XelorraAuthButton {...props} mode="signin" />;
 }
 

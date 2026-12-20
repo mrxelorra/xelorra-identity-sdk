@@ -1,6 +1,8 @@
+import type { XelorraCreditTier } from "./constants.js";
+
 /**
  * Base error thrown by `@xelorra/identity` for configuration, network,
- * OAuth 2.0, OIDC, KYC, passport verification, or webhook failures.
+ * OAuth 2.0, OIDC, KYC, passport verification, credits, or webhook failures.
  */
 export class XelorraError extends Error {
   /** Machine-readable error code (for example `"access_denied"` or `"insufficient_scope"`). */
@@ -81,6 +83,26 @@ export class XelorraInsufficientScopeError extends XelorraAuthError {
   }
 }
 
+/**
+ * Thrown when Xelorra One responds with HTTP 402 Payment Required and
+ * `error: "insufficient_tier_credits"` (SDK Contract Lock Section 8).
+ */
+export class XelorraInsufficientTierCreditsError extends XelorraAuthError {
+  /** Exhausted credit tier buckets (`"basic" | "middle" | "deeper"`). */
+  readonly exhaustedTiers: XelorraCreditTier[];
+
+  constructor(
+    message = "Insufficient Xelorra tier credits to complete this authorization or partner task.",
+    exhaustedTiers: XelorraCreditTier[] = [],
+    details?: Record<string, unknown>,
+  ) {
+    super("insufficient_tier_credits", message, 402, details);
+    this.name = "XelorraInsufficientTierCreditsError";
+    this.exhaustedTiers = exhaustedTiers;
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
 export type XelorraWebhookSignatureErrorCode =
   | "missing_webhook_secret"
   | "missing_signature"
@@ -90,7 +112,7 @@ export type XelorraWebhookSignatureErrorCode =
   | "invalid_payload";
 
 /**
- * Thrown when an incoming Xelorra webhook cannot be authenticated or parsed.
+ * Thrown when an incoming Xelorra webhook or partner task poll cannot be authenticated or parsed.
  */
 export class XelorraWebhookSignatureError extends XelorraError {
   declare readonly code: XelorraWebhookSignatureErrorCode;

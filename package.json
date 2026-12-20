@@ -1,7 +1,7 @@
 {
   "name": "@xelorra/identity",
-  "version": "1.1.0",
-  "description": "Official multi-stack Xelorra Identity SDK for OAuth 2.0, OIDC, PKCE S256, Reusable KYC assertions, Digital Passport verification, and signed webhooks on https://one.xelorra.app.",
+  "version": "1.2.0",
+  "description": "Official multi-stack Xelorra Identity SDK for OAuth 2.0, OIDC, PKCE S256, Popup Mode, W3C FedCM One Tap, Reusable KYC assertions, 3-tier credits & partner tasks, Digital Passport verification, and signed webhooks on https://one.xelorra.app.",
   "type": "module",
   "publishConfig": {
     "access": "public"
@@ -29,6 +29,16 @@
       "types": "./dist/next.d.ts",
       "import": "./dist/next.js",
       "require": "./dist/cjs/next.js"
+    },
+    "./firebase": {
+      "types": "./dist/firebase.d.ts",
+      "import": "./dist/firebase.js",
+      "require": "./dist/cjs/firebase.js"
+    },
+    "./supabase": {
+      "types": "./dist/supabase.d.ts",
+      "import": "./dist/supabase.js",
+      "require": "./dist/cjs/supabase.js"
     }
   },
   "files": [
@@ -44,7 +54,7 @@
     "build": "tsc -p tsconfig.json && tsc -p tsconfig.cjs.json && node scripts/finalize-cjs.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src",
-    "test": "tsx --test src/client.test.ts",
+    "test": "tsx --test src/client.test.ts src/v12.test.ts packages/capacitor/src/index.test.ts",
     "prepublishOnly": "npm run build && npm run test"
   },
   "peerDependencies": {

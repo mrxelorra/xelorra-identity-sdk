@@ -8,16 +8,23 @@ export const DEFAULT_XELORRA_SCOPES = [
   "email.read",
 ] as const;
 
-/** Default replay-attack tolerance window in seconds for signed webhooks. */
+/** Default replay-attack tolerance window in seconds for signed webhooks and partner task polls. */
 export const DEFAULT_WEBHOOK_TOLERANCE_SECONDS = 300;
 
-/** Canonical outbound webhook HTTP headers sent by Xelorra One. */
+/** Canonical outbound webhook & signed partner request HTTP headers. */
 export const XELORRA_SIGNATURE_HEADER = "x-xelorra-signature";
 export const XELORRA_EVENT_HEADER = "x-xelorra-event";
 export const XELORRA_EVENT_ID_HEADER = "x-xelorra-event-id";
+export const XELORRA_CLIENT_SECRET_HEADER = "x-xelorra-client-secret";
+
+/** W3C FedCM & Web Identity endpoints on https://one.xelorra.app (Contract Lock Section 9). */
+export const XELORRA_WEB_IDENTITY_PATH = "/.well-known/web-identity";
+export const XELORRA_FEDCM_CONFIG_PATH = "/api/v1/fedcm/config.json";
+/** PostMessage callback type emitted by popup and silent `web_message` flows. */
+export const XELORRA_OAUTH_CALLBACK_MESSAGE_TYPE = "xelorra:oauth:callback";
 
 /**
- * Complete locked 14-scope catalog on Xelorra One (v1.0.3).
+ * Complete locked 14-scope catalog on Xelorra One (Contract Lock Section 4).
  */
 export const XELORRA_SCOPES = {
   // Core OIDC & Basic Identity
@@ -49,6 +56,22 @@ export type XelorraScope = (typeof XELORRA_SCOPES)[keyof typeof XELORRA_SCOPES];
 
 export const ALL_XELORRA_SCOPES: readonly XelorraScope[] = Object.values(XELORRA_SCOPES);
 
+/** Standard OIDC scope aliases accepted additively by Xelorra One (Contract Lock Section 9). */
+export const XELORRA_OIDC_SCOPE_ALIASES = {
+  PROFILE: "profile",
+  EMAIL: "email",
+  PHONE: "phone",
+} as const;
+
+/** 3-tier credit metering buckets (Contract Lock Section 8). */
+export const XELORRA_CREDIT_TIERS = {
+  BASIC: "basic",
+  MIDDLE: "middle",
+  DEEPER: "deeper",
+} as const;
+
+export type XelorraCreditTier = (typeof XELORRA_CREDIT_TIERS)[keyof typeof XELORRA_CREDIT_TIERS];
+
 export interface XelorraScopeMetadata {
   scope: XelorraScope;
   level: 1 | 2 | 3 | 4 | 5;
@@ -65,7 +88,7 @@ export interface XelorraScopeMetadata {
   description: string;
 }
 
-/** Structured metadata for all 14 scopes supported on https://one.xelorra.app (v1.0.3). */
+/** Structured metadata for all 14 locked scopes supported on https://one.xelorra.app. */
 export const XELORRA_SCOPE_CATALOG: readonly XelorraScopeMetadata[] = [
   {
     scope: XELORRA_SCOPES.OPENID,
@@ -174,28 +197,36 @@ export const KYC_ASSERTION_SCOPES: readonly XelorraScope[] = [
   XELORRA_SCOPES.VERIFICATION_READ,
 ] as const;
 
-/** All 11 locked signed webhook event types emitted by Xelorra One (v1.0.3). */
+/**
+ * All 14 signed webhook event types emitted by Xelorra One:
+ * 11 core locked events (Section 5) + 3 additive credit & partner task events (Section 8).
+ */
 export const XELORRA_WEBHOOK_EVENTS = {
-  // Connection lifecycle
+  // Connection lifecycle (Section 5)
   CONNECTION_CREATED: "connection.created",
   CONNECTION_SCOPES_UPDATED: "connection.scopes_updated",
   CONNECTION_REVOKED: "connection.revoked",
 
-  // User profile & verification
+  // User profile & verification (Section 5)
   USER_PROFILE_UPDATED: "user.profile.updated",
   USER_VERIFICATION_UPDATED: "user.verification.updated",
 
-  // Reusable KYC
+  // Reusable KYC (Section 5)
   KYC_STATUS_UPDATED: "kyc.status.updated",
   KYC_ASSERTION_ISSUED: "kyc.assertion.issued",
 
-  // Digital Passport QR tokens
+  // Digital Passport QR tokens (Section 5)
   PASSPORT_TOKEN_ROTATED: "passport.token.rotated",
   PASSPORT_TOKEN_REVOKED: "passport.token.revoked",
 
-  // Session & Diagnostics
+  // Session & Diagnostics (Section 5)
   SESSION_REVOKED: "session.revoked",
   WEBHOOK_TEST: "webhook.test",
+
+  // 3-Tier Credits & Partner Task Verification (Section 8 additive)
+  CREDITS_LOW_BALANCE: "credits.low_balance",
+  CREDITS_EXHAUSTED: "credits.exhausted",
+  PARTNER_TASK_VERIFIED: "partner_task.verified",
 } as const;
 
 export type XelorraWebhookEventType =

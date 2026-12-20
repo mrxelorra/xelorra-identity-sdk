@@ -1,0 +1,22 @@
+name: xelorra_identity
+description: Official Flutter SDK for Xelorra Identity (OAuth 2.0 + OIDC + PKCE S256 via Chrome Custom Tabs / ASWebAuthenticationSession & App Links on https://one.xelorra.app).
+version: 1.2.0
+homepage: https://one.xelorra.app
+repository: https://github.com/mrxelorra/xelorra-identity-sdk
+issue_tracker: https://github.com/mrxelorra/xelorra-identity-sdk/issues
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+  flutter: ">=3.19.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  crypto: ^3.0.3
+  flutter_web_auth_2: ^4.1.0
+  http: ^1.2.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0

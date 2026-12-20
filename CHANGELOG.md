@@ -4,6 +4,30 @@ All notable changes to `xelorra-identity-sdk` are documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-20
+
+### Fixed
+- **Official Signature XO Logo Assets (Contract Lock Section 7)**:
+  - Replaced the placeholder 32x32 `Xo` vector in `createXelorraXoSvg` (`src/brand.ts`), `<XelorraBrandMark />` (`src/react.tsx`), and the local playground (`dev-server.mjs`) with the exact canonical interwoven Signature XO emblem (`viewBox="0 0 1024 1024"`, O-ring, curved split-X, opposing wedges, and weave cutout masks) served by `https://one.xelorra.app/api/v1/brand/button` and `/sdk/xelorra-button.js`, complete with unique per-instance `<defs>` IDs and official badge container styling.
+
+### Added
+- **Standalone `<XelorraLogo />` & `<ContinueWithXelorraButton />` (`@xelorra/identity/react`)**:
+  - Exported `<XelorraLogo variant="white" | "obsidian" | "cobalt" size={20} />` matching `/api/v1/brand/button`.
+  - Exported `<ContinueWithXelorraButton />` alongside `<XelorraContinueButton />` and `<XelorraAuthButton />`.
+- **Popup Mode (`@xelorra/identity` & `@xelorra/identity/react`, Section 9)**:
+  - Added `loginWithPopup()`, `signInWithPopup()`, and `signUpWithPopup()` opening `/oauth/authorize` with `response_mode=web_message&display=popup` + PKCE `S256` & `state`, strict `event.origin` and `xelorra:oauth:callback` checks, CSRF state verification, and automatic `/oauth/token` exchange.
+  - Added `ux_mode?: "redirect" | "popup"` and `onSuccess` on `<XelorraAuthButton />` / `<ContinueWithXelorraButton />`, plus `loginWithPopup` on `XelorraProvider`.
+- **Web One Tap (W3C FedCM) & Silent Session Check (`@xelorra/identity`, Section 9)**:
+  - Added `signInWithOneTap({ clientId, nonce?, autoSelect? })`, `disconnectOneTap({ clientId, accountHint })`, `isFedCmSupported()`, and `checkSessionSilently()` (`prompt=none&response_mode=web_message`) with clean popup/redirect fallback.
+- **Firebase & Supabase Auth Adapters (`@xelorra/identity/firebase`, `@xelorra/identity/supabase`)**:
+  - Added Firebase Custom OIDC helpers (`createFirebaseXelorraProvider`, `getFirebaseXelorraOidcConfig`, `oidc.xelorra`, `openid profile email`).
+  - Added Supabase server/Edge Function helpers (`verifyXelorraIdToken` with WebCrypto ES256 JWKS verification, `exchangeXelorraForSupabaseSession`, `createSupabaseEdgeAuthHandler`).
+- **Official Native Mobile Packages**:
+  - Added `packages/flutter` (`xelorra_identity` for pub.dev using PKCE `S256` + `flutter_web_auth_2` / Chrome Custom Tabs / `ASWebAuthenticationSession` with automatic App Links handoff).
+  - Added `packages/capacitor` (`@xelorra/capacitor-identity` wrapping `@capacitor/browser` + `@capacitor/app` `appUrlOpen` listener + PKCE token exchange).
+- **3-Tier Credits & Partner Task Verification (Contract Lock Section 8)**:
+  - Added `XelorraInsufficientTierCreditsError` (HTTP `402`, `exhaustedTiers`), `completePartnerTask()`, `verifyPartnerTaskPollRequest()`, `fetchPublicBillingPricing()`, `getOAuthClientMeteringStatus()`, and webhook events `credits.low_balance`, `credits.exhausted`, and `partner_task.verified`.
+
 ## [1.1.0] - 2026-12-10
 
 ### Added

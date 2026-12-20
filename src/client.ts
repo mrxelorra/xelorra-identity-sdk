@@ -2,22 +2,36 @@ import {
   DEFAULT_XELORRA_ISSUER,
   DEFAULT_XELORRA_SCOPES,
   KYC_ASSERTION_SCOPES,
+  XELORRA_CLIENT_SECRET_HEADER,
+  XELORRA_OAUTH_CALLBACK_MESSAGE_TYPE,
+  XELORRA_SIGNATURE_HEADER,
+  type XelorraCreditTier,
 } from "./constants.js";
 import {
   XelorraAccessRevokedError,
   XelorraAuthError,
   XelorraInsufficientScopeError,
+  XelorraInsufficientTierCreditsError,
 } from "./errors.js";
 import { createPkcePair } from "./pkce.js";
 import { fetchBrandButton, getXelorraButtonScriptUrl } from "./brand.js";
+import { computeWebhookSignature } from "./webhooks.js";
+import {
+  checkSessionSilentlyWithClient,
+  disconnectOneTap,
+  signInWithOneTap,
+} from "./onetap.js";
 import type {
   AuthorizeUrlOptions,
+  CompletePartnerTaskOptions,
   ExchangeCodeOptions,
   PkcePair,
+  PopupLoginOptions,
   RefreshTokensOptions,
   VerifyPassportTokenOptions,
   XelorraBrandButtonSpec,
   XelorraClientConfig,
+  XelorraDisconnectOneTapOptions,
   XelorraDiscoveryDocument,
   XelorraEnvironment,
   XelorraIntrospectionResult,
@@ -25,10 +39,18 @@ import type {
   XelorraKycAssertion,
   XelorraLogoutResult,
   XelorraLogoutUrlOptions,
+  XelorraOAuthClientPublicInfo,
+  XelorraOneTapOptions,
+  XelorraOneTapResult,
+  XelorraPartnerTaskCompletionResult,
   XelorraPassportVerificationResult,
+  XelorraPopupCallbackMessage,
+  XelorraPublicBillingPricing,
   XelorraPublicRequestOptions,
   XelorraRevokeResult,
   XelorraSignedAssertionVerificationResult,
+  XelorraSilentSessionOptions,
+  XelorraSilentSessionResult,
   XelorraTokenSet,
   XelorraUserClaims,
   XelorraXidAvailabilityResult,
@@ -40,10 +62,12 @@ const PKCE_STORAGE_PREFIX = "xelorra_pkce_tx_";
 
 interface OAuthErrorPayload {
   error?: string;
+  code?: string;
   error_description?: string;
   message?: string;
   reason?: string;
   required_scopes?: string[];
+  exhausted_tiers?: XelorraCreditTier[];
   [key: string]: unknown;
 }
 
@@ -100,8 +124,20 @@ function createResponseError(
       body,
     );
   }
+  if (
+    status === 402 &&
+    (body.error === "insufficient_tier_credits" || body.code === "insufficient_tier_credits")
+  ) {
+    return new XelorraInsufficientTierCreditsError(
+      body.error_description ||
+        body.message ||
+        "Insufficient Xelorra tier credits to complete this authorization or partner task.",
+      Array.isArray(body.exhausted_tiers) ? body.exhausted_tiers : [],
+      body,
+    );
+  }
   return new XelorraAuthError(
-    body.error || fallbackCode,
+    body.error || body.code || fallbackCode,
     body.error_description || body.message || fallbackMessage,
     status,
     body,
@@ -122,6 +158,7 @@ export class XelorraClient {
   readonly environment: XelorraEnvironment;
   readonly scopes: string[];
   private readonly clientSecret?: string;
+  private readonly signingSecret?: string;
   private readonly fetchImpl: typeof fetch;
   private tokens: XelorraTokenSet | null = null;
   private cachedUser: XelorraUserClaims | null = null;
@@ -133,6 +170,7 @@ export class XelorraClient {
     this.clientId = config.clientId.trim();
     this.redirectUri = config.redirectUri?.trim() || undefined;
     this.clientSecret = config.clientSecret?.trim() || undefined;
+    this.signingSecret = config.signingSecret?.trim() || undefined;
     this.issuer = normalizeIssuer(config.issuer, config.baseUrl);
     this.baseUrl = this.issuer;
     this.environment = config.environment || "production";
@@ -218,6 +256,12 @@ export class XelorraClient {
     if (options?.loginHint) {
       params.set("login_hint", options.loginHint);
     }
+    if (options?.responseMode) {
+      params.set("response_mode", options.responseMode);
+    }
+    if (options?.display) {
+      params.set("display", options.display);
+    }
     if (options?.extraParams) {
       for (const [key, value] of Object.entries(options.extraParams)) {
         params.set(key, value);
@@ -288,6 +332,222 @@ export class XelorraClient {
    */
   async signUp(options?: Omit<AuthorizeUrlOptions, "prompt">): Promise<void> {
     return this.loginWithRedirect({ ...options, prompt: "create" });
+  }
+
+  /**
+   * Opens a centered popup window to `${issuer}/oauth/authorize` with
+   * `response_mode=web_message&display=popup` (+ PKCE `S256` & `state`), strictly validates
+   * `event.origin === issuerOrigin`, `event.data.type === "xelorra:oauth:callback"`, and CSRF
+   * `state`, then exchanges `code` + `code_verifier` at `POST /oauth/token` and fetches user info.
+   */
+  async loginWithPopup(
+    options?: PopupLoginOptions,
+  ): Promise<{ tokens: XelorraTokenSet; user: XelorraUserClaims }> {
+    if (typeof window === "undefined") {
+      throw new XelorraAuthError(
+        "browser_required",
+        "loginWithPopup can only run in a browser environment.",
+      );
+    }
+
+    const { url, pkce } = await this.buildAuthorizeUrl({
+      ...options,
+      responseMode: "web_message",
+      display: "popup",
+    });
+
+    const width = Math.max(360, options?.width ?? 480);
+    const height = Math.max(480, options?.height ?? 680);
+    const dualScreenLeft = window.screenLeft ?? window.screenX ?? 0;
+    const dualScreenTop = window.screenTop ?? window.screenY ?? 0;
+    const viewportWidth =
+      window.innerWidth || document.documentElement?.clientWidth || screen.width || 1024;
+    const viewportHeight =
+      window.innerHeight || document.documentElement?.clientHeight || screen.height || 768;
+    const left = Math.max(0, Math.round(dualScreenLeft + (viewportWidth - width) / 2));
+    const top = Math.max(0, Math.round(dualScreenTop + (viewportHeight - height) / 2));
+    const features = [
+      `width=${width}`,
+      `height=${height}`,
+      `left=${left}`,
+      `top=${top}`,
+      "menubar=no",
+      "toolbar=no",
+      "location=yes",
+      "status=no",
+      "resizable=yes",
+      "scrollbars=yes",
+    ].join(",");
+
+    const popup = window.open(url, options?.windowName ?? "xelorra_oauth_popup", features);
+    if (!popup) {
+      throw new XelorraAuthError(
+        "popup_blocked",
+        "Browser blocked the Xelorra sign-in popup window. Allow popups or fall back to redirect mode.",
+      );
+    }
+
+    const expectedOrigin = new URL(this.issuer).origin;
+    const timeoutMs = options?.timeoutMs ?? 300_000;
+
+    const callbackPayload = await new Promise<XelorraPopupCallbackMessage>((resolve, reject) => {
+      let settled = false;
+
+      const cleanup = () => {
+        window.removeEventListener("message", onMessage);
+        clearTimeout(timeoutTimer);
+        clearInterval(closePollTimer);
+      };
+
+      const finishResolve = (msg: XelorraPopupCallbackMessage) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        try {
+          if (!popup.closed) popup.close();
+        } catch {
+          // Cross-origin popup close may be ignored by browser; safe to continue.
+        }
+        resolve(msg);
+      };
+
+      const finishReject = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        try {
+          if (!popup.closed) popup.close();
+        } catch {
+          // Ignore cross-origin close restrictions.
+        }
+        reject(err);
+      };
+
+      const onMessage = (event: MessageEvent) => {
+        if (event.origin !== expectedOrigin) return;
+        const data = event.data as Partial<XelorraPopupCallbackMessage> | null;
+        if (
+          !data ||
+          typeof data !== "object" ||
+          data.type !== XELORRA_OAUTH_CALLBACK_MESSAGE_TYPE
+        ) {
+          return;
+        }
+        if (data.state !== pkce.state) {
+          finishReject(
+            new XelorraAuthError("state_mismatch", "OAuth state mismatch in popup callback."),
+          );
+          return;
+        }
+        finishResolve(data as XelorraPopupCallbackMessage);
+      };
+
+      const closePollTimer = setInterval(() => {
+        try {
+          if (popup.closed) {
+            finishReject(
+              new XelorraAuthError(
+                "popup_closed",
+                "The Xelorra sign-in popup was closed before completing authorization.",
+              ),
+            );
+          }
+        } catch {
+          // Ignore transient cross-origin window access checks.
+        }
+      }, 300);
+
+      const timeoutTimer = setTimeout(() => {
+        finishReject(
+          new XelorraAuthError("popup_timeout", "Timed out waiting for Xelorra popup callback."),
+        );
+      }, timeoutMs);
+
+      window.addEventListener("message", onMessage);
+    });
+
+    if (callbackPayload.error) {
+      if (callbackPayload.error === "insufficient_tier_credits") {
+        throw new XelorraInsufficientTierCreditsError(
+          callbackPayload.error_description ||
+            "Insufficient Xelorra tier credits to authorize this user.",
+          Array.isArray(callbackPayload.exhausted_tiers) ? callbackPayload.exhausted_tiers : [],
+        );
+      }
+      throw new XelorraAuthError(
+        callbackPayload.error,
+        callbackPayload.error_description || "Authorization was denied in popup.",
+      );
+    }
+
+    if (!callbackPayload.code) {
+      throw new XelorraAuthError(
+        "missing_code",
+        "Authorization code is missing from Xelorra popup callback.",
+      );
+    }
+
+    const tokens = await this.exchangeCodeForTokens({
+      code: callbackPayload.code,
+      codeVerifier: pkce.codeVerifier,
+      redirectUri: options?.redirectUri,
+    });
+    const user = await this.getUserInfo(tokens.access_token);
+    return { tokens, user };
+  }
+
+  /** Convenience alias for `loginWithPopup`. */
+  async signInWithPopup(
+    options?: PopupLoginOptions,
+  ): Promise<{ tokens: XelorraTokenSet; user: XelorraUserClaims }> {
+    return this.loginWithPopup(options);
+  }
+
+  /** Opens popup mode directly targeting Xelorra ID sign-up (`prompt=create`, `screen_hint=signup`). */
+  async signUpWithPopup(
+    options?: Omit<PopupLoginOptions, "prompt">,
+  ): Promise<{ tokens: XelorraTokenSet; user: XelorraUserClaims }> {
+    return this.loginWithPopup({
+      ...options,
+      prompt: "create",
+      screenHint: options?.screenHint ?? "signup",
+    });
+  }
+
+  /**
+   * Initiates W3C FedCM Web One Tap using this client's `clientId` and `issuer`.
+   */
+  async signInWithOneTap(
+    options?: Omit<XelorraOneTapOptions, "clientId" | "issuer" | "baseUrl">,
+  ): Promise<XelorraOneTapResult> {
+    return signInWithOneTap({
+      ...options,
+      clientId: this.clientId,
+      issuer: this.issuer,
+    });
+  }
+
+  /**
+   * Performs a silent session check (`prompt=none&response_mode=web_message`) with optional
+   * clean fallback to popup or redirect when interaction is required.
+   */
+  async checkSessionSilently(
+    options?: XelorraSilentSessionOptions,
+  ): Promise<XelorraSilentSessionResult> {
+    return checkSessionSilentlyWithClient(this, options);
+  }
+
+  /**
+   * Disconnects a previously approved Xelorra One Tap account via `IdentityCredential.disconnect`.
+   */
+  async disconnectOneTap(
+    options: Omit<XelorraDisconnectOneTapOptions, "clientId" | "issuer" | "baseUrl">,
+  ): Promise<void> {
+    return disconnectOneTap({
+      ...options,
+      clientId: this.clientId,
+      issuer: this.issuer,
+    });
   }
 
   /**
@@ -685,6 +945,41 @@ export class XelorraClient {
   }
 
   /**
+   * Pushes partner task completion idempotently via `POST /api/v1/partners/tasks/:taskId/complete`
+   * (SDK Contract Lock Section 8), signed with `X-Xelorra-Signature` (`t=<unix>,v1=<hmac_sha256>`)
+   * or authenticated with confidential `clientSecret`.
+   */
+  async completePartnerTask(
+    options: Omit<CompletePartnerTaskOptions, "issuer" | "baseUrl" | "fetchImpl">,
+  ): Promise<XelorraPartnerTaskCompletionResult> {
+    return completePartnerTask({
+      ...options,
+      clientId: options.clientId ?? this.clientId,
+      signingSecret: options.signingSecret ?? this.signingSecret,
+      clientSecret: options.clientSecret ?? this.clientSecret,
+      issuer: this.issuer,
+      fetchImpl: this.fetchImpl,
+    });
+  }
+
+  /** Fetches public 3-tier credit pricing via `GET /api/v1/billing/pricing/public` (Section 8). */
+  async fetchPublicBillingPricing(): Promise<XelorraPublicBillingPricing> {
+    return fetchPublicBillingPricing({ issuer: this.issuer, fetchImpl: this.fetchImpl });
+  }
+
+  /**
+   * Fetches pre-flight OAuth client metadata and Section 8 `meteringStatus` via
+   * `GET /api/v1/oauth/clients/:clientId?scope=...`.
+   */
+  async getOAuthClientMeteringStatus(scopes?: string[]): Promise<XelorraOAuthClientPublicInfo> {
+    return getOAuthClientMeteringStatus(this.clientId, {
+      scopes: scopes ?? this.scopes,
+      issuer: this.issuer,
+      fetchImpl: this.fetchImpl,
+    });
+  }
+
+  /**
    * Revokes an access or refresh token via `POST /oauth/revoke` (RFC 7009) so partner apps
    * keep disconnect state synchronized with Xelorra One.
    */
@@ -1060,4 +1355,157 @@ export function buildLogoutUrl(
   options?: XelorraLogoutUrlOptions,
 ): string {
   return new XelorraClient(config).buildLogoutUrl(options);
+}
+
+/** Functional helper that opens popup mode (`response_mode=web_message&display=popup`). */
+export async function loginWithPopup(
+  config: XelorraClientConfig,
+  options?: PopupLoginOptions,
+): Promise<{ tokens: XelorraTokenSet; user: XelorraUserClaims }> {
+  return new XelorraClient(config).loginWithPopup(options);
+}
+
+/**
+ * Pushes partner task completion idempotently to `POST /api/v1/partners/tasks/:taskId/complete`
+ * (SDK Contract Lock Section 8).
+ *
+ * Signs the raw JSON payload with `X-Xelorra-Signature` (`t=<unix>,v1=<hmac_sha256>`) when
+ * `signingSecret` is provided, and/or sends `x-xelorra-client-secret` when `clientSecret` is provided.
+ * Throws `XelorraInsufficientTierCreditsError` on HTTP `402`.
+ */
+export async function completePartnerTask(
+  options: CompletePartnerTaskOptions,
+): Promise<XelorraPartnerTaskCompletionResult> {
+  const taskId = options.taskId?.trim();
+  const sub = options.sub?.trim();
+  if (!taskId) {
+    throw new XelorraAuthError("invalid_request", "taskId is required for completePartnerTask.");
+  }
+  if (!sub) {
+    throw new XelorraAuthError("invalid_request", "sub is required for completePartnerTask.");
+  }
+
+  const signingSecret = options.signingSecret?.trim();
+  const clientSecret = options.clientSecret?.trim();
+  if (!signingSecret && !clientSecret) {
+    throw new XelorraAuthError(
+      "missing_credentials",
+      "Either signingSecret (for X-Xelorra-Signature) or clientSecret is required for completePartnerTask.",
+    );
+  }
+
+  const issuer = normalizeIssuer(options.issuer, options.baseUrl);
+  const fetchImpl = resolveFetch(options.fetchImpl);
+
+  const payload: Record<string, unknown> = { sub };
+  if (options.clientId?.trim()) {
+    payload.client_id = options.clientId.trim();
+  }
+  if (options.externalReference !== undefined) {
+    payload.external_reference = options.externalReference;
+  }
+  if (options.proof !== undefined) {
+    payload.proof = options.proof;
+  }
+
+  const rawBody = JSON.stringify(payload);
+  const headers: Record<string, string> = {
+    accept: "application/json",
+    "content-type": "application/json",
+  };
+
+  if (signingSecret) {
+    headers[XELORRA_SIGNATURE_HEADER] = await computeWebhookSignature(
+      rawBody,
+      signingSecret,
+      options.timestampSeconds,
+    );
+  }
+  if (clientSecret) {
+    headers[XELORRA_CLIENT_SECRET_HEADER] = clientSecret;
+  }
+
+  const res = await fetchImpl(
+    `${issuer}/api/v1/partners/tasks/${encodeURIComponent(taskId)}/complete`,
+    {
+      method: "POST",
+      headers,
+      body: rawBody,
+    },
+  );
+
+  const body = (await res.json().catch(() => ({}))) as XelorraPartnerTaskCompletionResult &
+    OAuthErrorPayload;
+
+  if (!res.ok) {
+    throw createResponseError(
+      res.status,
+      body,
+      "partner_task_completion_failed",
+      "Failed to complete Xelorra partner task.",
+    );
+  }
+
+  return body;
+}
+
+/** Fetches public 3-tier billing pricing via `GET /api/v1/billing/pricing/public` (Section 8). */
+export async function fetchPublicBillingPricing(
+  options?: XelorraPublicRequestOptions,
+): Promise<XelorraPublicBillingPricing> {
+  const issuer = normalizeIssuer(options?.issuer, options?.baseUrl);
+  const fetchImpl = resolveFetch(options?.fetchImpl);
+  const res = await fetchImpl(`${issuer}/api/v1/billing/pricing/public`, {
+    method: "GET",
+    headers: { accept: "application/json" },
+  });
+  const body = (await res.json().catch(() => ({}))) as XelorraPublicBillingPricing &
+    OAuthErrorPayload;
+  if (!res.ok) {
+    throw createResponseError(
+      res.status,
+      body,
+      "billing_pricing_failed",
+      "Failed to fetch Xelorra public billing pricing.",
+    );
+  }
+  return body;
+}
+
+/**
+ * Fetches pre-flight OAuth client info & Section 8 `meteringStatus` via
+ * `GET /api/v1/oauth/clients/:clientId?scope=...`.
+ */
+export async function getOAuthClientMeteringStatus(
+  clientId: string,
+  options?: XelorraPublicRequestOptions & { scopes?: string[] },
+): Promise<XelorraOAuthClientPublicInfo> {
+  const trimmed = clientId.trim();
+  if (!trimmed) {
+    throw new XelorraAuthError("invalid_request", "clientId is required.");
+  }
+  const issuer = normalizeIssuer(options?.issuer, options?.baseUrl);
+  const fetchImpl = resolveFetch(options?.fetchImpl);
+  const query = options?.scopes?.length
+    ? `?${new URLSearchParams({ scope: options.scopes.join(" ") }).toString()}`
+    : "";
+
+  const res = await fetchImpl(
+    `${issuer}/api/v1/oauth/clients/${encodeURIComponent(trimmed)}${query}`,
+    {
+      method: "GET",
+      headers: { accept: "application/json" },
+    },
+  );
+  const body = (await res.json().catch(() => ({}))) as XelorraOAuthClientPublicInfo &
+    OAuthErrorPayload;
+  if (!res.ok) {
+    throw createResponseError(
+      res.status,
+      body,
+      "client_metering_failed",
+      "Failed to fetch OAuth client metering status.",
+    );
+  }
+  return body;
 }

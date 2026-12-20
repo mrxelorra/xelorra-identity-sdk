@@ -87,11 +87,14 @@ test("scope catalog and webhook event constants match the locked v1.0.3 Xelorra 
     "passport.token.revoked",
     "session.revoked",
     "webhook.test",
+    "credits.low_balance",
+    "credits.exhausted",
+    "partner_task.verified",
   ];
 
   assert.equal(Object.values(XELORRA_SCOPES).length, 14);
   assert.equal(XELORRA_SCOPE_CATALOG.length, 14);
-  assert.equal(ALL_XELORRA_WEBHOOK_EVENTS.length, 11);
+  assert.equal(ALL_XELORRA_WEBHOOK_EVENTS.length, 14);
 
   assert.deepEqual([...Object.values(XELORRA_SCOPES)].sort(), [...expectedScopes].sort());
   assert.deepEqual(
@@ -113,6 +116,9 @@ test("scope catalog and webhook event constants match the locked v1.0.3 Xelorra 
   assert.equal(XELORRA_WEBHOOK_EVENTS.CONNECTION_REVOKED, "connection.revoked");
   assert.equal(XELORRA_WEBHOOK_EVENTS.SESSION_REVOKED, "session.revoked");
   assert.equal(XELORRA_WEBHOOK_EVENTS.WEBHOOK_TEST, "webhook.test");
+  assert.equal(XELORRA_WEBHOOK_EVENTS.CREDITS_LOW_BALANCE, "credits.low_balance");
+  assert.equal(XELORRA_WEBHOOK_EVENTS.CREDITS_EXHAUSTED, "credits.exhausted");
+  assert.equal(XELORRA_WEBHOOK_EVENTS.PARTNER_TASK_VERIFIED, "partner_task.verified");
 });
 
 test("createPkcePair produces RFC 7636 S256 verifier, unpadded challenge, and state", async () => {

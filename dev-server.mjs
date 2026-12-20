@@ -335,6 +335,8 @@ const HTML_PAGE = `<!doctype html>
         border: 1px solid var(--border);
         border-radius: 12px;
         padding: 24px;
+        min-width: 0;
+        overflow: hidden;
       }
 
       .panel h2 {
@@ -479,8 +481,9 @@ const HTML_PAGE = `<!doctype html>
 
       .data-table {
         width: 100%;
+        table-layout: fixed;
         border-collapse: collapse;
-        font-size: 13.5px;
+        font-size: 13px;
       }
 
       .data-table th {
@@ -488,21 +491,33 @@ const HTML_PAGE = `<!doctype html>
         font-size: 12px;
         font-weight: 600;
         color: var(--text-muted);
-        padding: 10px 12px;
+        padding: 10px 10px;
         border-bottom: 1px solid var(--border-strong);
       }
 
+      .data-table th:first-child {
+        width: 40%;
+      }
+
       .data-table td {
-        padding: 12px;
+        padding: 12px 10px;
         border-bottom: 1px solid var(--border);
         color: var(--text-secondary);
         vertical-align: top;
+        line-height: 1.6;
+        overflow-wrap: anywhere;
+        word-break: break-word;
       }
 
       .data-table td:first-child {
         font-family: var(--font-mono);
+        font-size: 12px;
         color: var(--text);
-        white-space: nowrap;
+      }
+
+      .data-table td code {
+        font-family: var(--font-mono);
+        font-size: 11.5px;
       }
 
       .code-block {
@@ -512,10 +527,13 @@ const HTML_PAGE = `<!doctype html>
         background: var(--canvas);
         border: 1px solid var(--border);
         font-family: var(--font-mono);
-        font-size: 12.5px;
+        font-size: 12px;
         line-height: 1.6;
         color: var(--text-secondary);
         overflow-x: auto;
+        white-space: pre-wrap;
+        word-break: break-word;
+        max-width: 100%;
       }
 
       .preview-stage {
@@ -597,14 +615,7 @@ const HTML_PAGE = `<!doctype html>
     <div class="app">
       <aside class="sidebar" aria-label="SDK Playground Navigation">
         <div class="brand">
-          <div class="brand-mark" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-              <path
-                d="M4 4L10.5 12L4 20H7.8L12.4 14.1L17 20H20.8L14.3 12L20.8 4H17L12.4 9.9L7.8 4H4Z"
-                fill="currentColor"
-              />
-            </svg>
-          </div>
+          <div class="brand-mark" id="sidebar-brand-mark" aria-hidden="true"></div>
           <span class="brand-title">@xelorra/identity</span>
         </div>
 
@@ -657,7 +668,7 @@ const HTML_PAGE = `<!doctype html>
                 <span aria-hidden="true">·</span>
                 <span>Token Persistence: In-Memory Only</span>
                 <span aria-hidden="true">·</span>
-                <span>Sub-exports: core / react / express / next</span>
+                <span>Sub-exports: core / react / express / next / firebase / supabase</span>
               </div>
             </div>
 
@@ -905,38 +916,48 @@ const HTML_PAGE = `<!doctype html>
                     <tr>
                       <td>@xelorra/identity</td>
                       <td>
-                        <code>XelorraClient</code>, <code>XELORRA_SCOPES</code>,
+                        <code>XelorraClient</code>, <code>loginWithPopup</code>,
+                        <code>signInWithOneTap</code>, <code>checkSessionSilently</code>,
+                        <code>disconnectOneTap</code>, <code>completePartnerTask</code>,
+                        <code>verifyPartnerTaskPollRequest</code>, <code>createXelorraXoSvg</code>,
+                        <code>XelorraInsufficientTierCreditsError</code>, <code>XELORRA_SCOPES</code>,
                         <code>XELORRA_WEBHOOK_EVENTS</code>, <code>createPkcePair</code>,
-                        <code>buildSignInUrl</code>, <code>buildSignUpUrl</code>,
-                        <code>exchangeCodeForTokens</code>, <code>refreshTokens</code>,
-                        <code>getUserInfo</code>, <code>introspectToken</code>,
-                        <code>isUserConnected</code>, <code>revokeToken</code>,
-                        <code>logout</code>, <code>verifyKycAssertion</code>,
-                        <code>verifyPassportToken</code>, <code>checkXidAvailability</code>,
-                        <code>fetchDiscovery</code>, <code>fetchJwks</code>,
-                        <code>verifyWebhookSignature</code>, <code>parseWebhookEvent</code>,
-                        <code>createDisconnectGuard</code>
+                        <code>parseWebhookEvent</code>, <code>createDisconnectGuard</code>
                       </td>
                     </tr>
                     <tr>
                       <td>@xelorra/identity/react</td>
                       <td>
                         <code>XelorraProvider</code>, <code>useXelorraAuth</code>,
-                        <code>useXelorraCallback</code>, <code>XelorraSignInButton</code>,
-                        <code>XelorraSignUpButton</code>, <code>XelorraAuthButton</code>
+                        <code>useXelorraCallback</code>, <code>XelorraLogo</code>,
+                        <code>XelorraBrandMark</code>, <code>ContinueWithXelorraButton</code>,
+                        <code>XelorraContinueButton</code>, <code>XelorraAuthButton</code>,
+                        <code>XelorraSignInButton</code>, <code>XelorraSignUpButton</code>
                       </td>
                     </tr>
                     <tr>
-                      <td>@xelorra/identity/express</td>
+                      <td>@xelorra/identity/firebase</td>
+                      <td>
+                        <code>createFirebaseXelorraProvider</code>,
+                        <code>getFirebaseXelorraOidcConfig</code>,
+                        <code>signInWithXelorraFirebasePopup</code>,
+                        <code>signInWithXelorraFirebaseRedirect</code>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>@xelorra/identity/supabase</td>
+                      <td>
+                        <code>verifyXelorraIdToken</code>,
+                        <code>exchangeXelorraForSupabaseSession</code>,
+                        <code>createSupabaseEdgeAuthHandler</code>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>@xelorra/identity/express &amp; /next</td>
                       <td>
                         <code>createExpressCallbackHandler</code>,
                         <code>createExpressAuthMiddleware</code>,
-                        <code>createExpressWebhookHandler</code>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td>@xelorra/identity/next</td>
-                      <td>
+                        <code>createExpressWebhookHandler</code>,
                         <code>createNextAuthRedirectHandler</code>,
                         <code>createNextCallbackHandler</code>,
                         <code>createNextSessionGuard</code>,
@@ -946,57 +967,79 @@ const HTML_PAGE = `<!doctype html>
                   </tbody>
                 </table>
 
-                <h2 style="margin-top: 24px;">Quick Start</h2>
-                <pre class="code-block">import { XelorraClient } from "@xelorra/identity";
+                <h2 style="margin-top: 24px;">Quick Start (v1.2 Popup + Logo)</h2>
+                <pre class="code-block">import { XelorraClient, signInWithOneTap } from "@xelorra/identity";
 import {
   XelorraProvider,
-  XelorraAuthButton,
+  ContinueWithXelorraButton,
+  XelorraLogo,
 } from "@xelorra/identity/react";
 
-const xelorra = new XelorraClient({
-  clientId: "your-client-id",
-  redirectUri: "https://your-app.com/auth/callback",
-});</pre>
+&lt;ContinueWithXelorraButton
+  variant="obsidian"
+  ux_mode="popup"
+  onSuccess={({ user }) =&gt; console.log(user.sub)}
+/&gt;</pre>
               </div>
 
               <div class="panel">
-                <h2>XelorraAuthButton Appearance</h2>
+                <h2>Official Button &amp; Signature XO Logo Preview</h2>
                 <div class="control-row">
-                  <div>
-                    <div class="kv-label">Mode</div>
-                    <div class="segmented" role="group" aria-label="Button mode">
-                      <button type="button" data-btn-mode="signin" aria-pressed="true">Sign In</button>
-                      <button type="button" data-btn-mode="signup" aria-pressed="false">Sign Up</button>
-                    </div>
-                  </div>
-                  <div>
-                    <div class="kv-label">Theme</div>
-                    <div class="segmented" role="group" aria-label="Button theme">
-                      <button type="button" data-btn-theme="dark" aria-pressed="true">Dark</button>
-                      <button type="button" data-btn-theme="light" aria-pressed="false">Light</button>
-                    </div>
-                  </div>
                   <div>
                     <div class="kv-label">Variant</div>
                     <div class="segmented" role="group" aria-label="Button variant">
-                      <button type="button" data-btn-variant="solid" aria-pressed="true">Solid</button>
-                      <button type="button" data-btn-variant="outline" aria-pressed="false">Outline</button>
+                      <button type="button" data-btn-variant="obsidian" aria-pressed="true">Obsidian</button>
+                      <button type="button" data-btn-variant="light" aria-pressed="false">Light</button>
+                      <button type="button" data-btn-variant="cobalt" aria-pressed="false">Cobalt</button>
+                    </div>
+                  </div>
+                  <div>
+                    <div class="kv-label">Size</div>
+                    <div class="segmented" role="group" aria-label="Button size">
+                      <button type="button" data-btn-size="sm" aria-pressed="false">sm</button>
+                      <button type="button" data-btn-size="md" aria-pressed="true">md</button>
+                      <button type="button" data-btn-size="lg" aria-pressed="false">lg</button>
+                    </div>
+                  </div>
+                  <div>
+                    <div class="kv-label">Shape</div>
+                    <div class="segmented" role="group" aria-label="Button shape">
+                      <button type="button" data-btn-shape="rounded" aria-pressed="true">Rounded</button>
+                      <button type="button" data-btn-shape="pill" aria-pressed="false">Pill</button>
+                    </div>
+                  </div>
+                  <div>
+                    <div class="kv-label">UX Mode</div>
+                    <div class="segmented" role="group" aria-label="Button UX mode">
+                      <button type="button" data-btn-ux="redirect" aria-pressed="true">Redirect</button>
+                      <button type="button" data-btn-ux="popup" aria-pressed="false">Popup</button>
                     </div>
                   </div>
                 </div>
 
                 <div class="preview-stage" id="button-preview-stage" style="background: #030811;">
                   <button type="button" id="preview-xelorra-btn">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                      <path
-                        d="M4 4L10.5 12L4 20H7.8L12.4 14.1L17 20H20.8L14.3 12L20.8 4H17L12.4 9.9L7.8 4H4Z"
-                        fill="currentColor"
-                      />
-                    </svg>
+                    <span id="preview-xelorra-badge" aria-hidden="true"></span>
                     <span id="preview-xelorra-label">Continue with Xelorra</span>
                   </button>
                 </div>
                 <div class="status-text" id="preview-status" role="status" aria-live="polite"></div>
+
+                <h2 style="margin-top: 24px;">Standalone &lt;XelorraLogo /&gt; Swatches</h2>
+                <div class="control-row" id="logo-swatches" style="margin-top: 12px;">
+                  <div style="display:flex;align-items:center;gap:10px;padding:12px 16px;border-radius:10px;background:#061121;border:1px solid #1E293B;">
+                    <span id="swatch-white" aria-hidden="true"></span>
+                    <span style="font-size:13px;color:#FFFFFF;font-family:var(--font-mono);">variant="white"</span>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:10px;padding:12px 16px;border-radius:10px;background:#FFFFFF;border:1px solid #CBD5E1;">
+                    <span id="swatch-obsidian" aria-hidden="true"></span>
+                    <span style="font-size:13px;color:#071426;font-family:var(--font-mono);">variant="obsidian"</span>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:10px;padding:12px 16px;border-radius:10px;background:#EFF6FF;border:1px solid #BFDBFE;">
+                    <span id="swatch-cobalt" aria-hidden="true"></span>
+                    <span style="font-size:13px;color:#1D4ED8;font-family:var(--font-mono);">variant="cobalt"</span>
+                  </div>
+                </div>
               </div>
             </div>
           </section>
@@ -1010,7 +1053,9 @@ const xelorra = new XelorraClient({
         computeWebhookSignature,
         createDisconnectGuard,
         createPkcePair,
+        createXelorraXoSvg,
         parseWebhookEvent,
+        resolveXelorraButtonStyles,
       } from "/dist/index.js";
 
       const navButtons = Array.from(document.querySelectorAll(".nav-btn"));
@@ -1334,61 +1379,74 @@ const xelorra = new XelorraClient({
         void verifyCurrentWebhook();
       });
 
-      // View 4: Button Preview
-      let btnMode = "signin";
-      let btnTheme = "dark";
-      let btnVariant = "solid";
+      // Helper to mount official Signature XO SVG safely via DOMParser (unique per-instance defs IDs)
+      function mountOfficialXoSvg(targetEl, options) {
+        if (!targetEl) return;
+        const svgText = createXelorraXoSvg(options);
+        const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
+        const svgNode = document.importNode(doc.documentElement, true);
+        while (targetEl.firstChild) targetEl.removeChild(targetEl.firstChild);
+        targetEl.appendChild(svgNode);
+      }
+
+      mountOfficialXoSvg(document.getElementById("sidebar-brand-mark"), { variant: "white", size: 18 });
+      mountOfficialXoSvg(document.getElementById("swatch-white"), { variant: "white", size: 28 });
+      mountOfficialXoSvg(document.getElementById("swatch-obsidian"), { variant: "obsidian", size: 28 });
+      mountOfficialXoSvg(document.getElementById("swatch-cobalt"), { variant: "cobalt", size: 28 });
+
+      // View 4: Official Button Preview (mirrors /api/v1/brand/button & XelorraAuthButton)
+      let btnVariant = "obsidian";
+      let btnSize = "md";
+      let btnShape = "rounded";
+      let btnUxMode = "redirect";
       const previewStage = document.getElementById("button-preview-stage");
       const previewBtn = document.getElementById("preview-xelorra-btn");
+      const previewBadge = document.getElementById("preview-xelorra-badge");
       const previewLabel = document.getElementById("preview-xelorra-label");
       const previewStatus = document.getElementById("preview-status");
 
       function renderPreviewButton() {
-        const isDark = btnTheme === "dark";
-        const isSolid = btnVariant === "solid";
-        previewLabel.textContent =
-          btnMode === "signup" ? "Sign up with Xelorra" : "Continue with Xelorra";
-        previewStage.style.background = isDark ? "#030811" : "#f8fafc";
+        const resolved = resolveXelorraButtonStyles({
+          variant: btnVariant,
+          size: btnSize,
+          shape: btnShape,
+        });
+        previewLabel.textContent = "Continue with Xelorra";
+        previewStage.style.background = btnVariant === "light" ? "#f1f5f9" : "#030811";
         Object.assign(previewBtn.style, {
           display: "inline-flex",
           alignItems: "center",
           justifyContent: "center",
-          gap: "10px",
-          minHeight: "44px",
-          padding: "0 18px",
-          borderRadius: "10px",
-          fontSize: "14px",
+          gap: resolved.gapPx + "px",
+          minHeight: resolved.heightPx + "px",
+          padding: "0 " + resolved.paddingX + "px",
+          borderRadius: resolved.borderRadiusPx + "px",
+          fontSize: resolved.fontSizePx + "px",
           fontWeight: "600",
+          letterSpacing: "-0.01em",
+          lineHeight: "1",
           fontFamily: "var(--font-sans)",
           cursor: "pointer",
-          transition: "opacity 140ms ease, background-color 140ms ease",
-          backgroundColor: isSolid ? (isDark ? "#2563EB" : "#0F172A") : "transparent",
-          color: isSolid ? "#FFFFFF" : isDark ? "#F8FAFC" : "#0F172A",
-          border: isSolid
-            ? "1px solid transparent"
-            : isDark
-              ? "1px solid rgba(148, 163, 184, 0.35)"
-              : "1px solid rgba(15, 23, 42, 0.22)",
+          transition: "opacity 140ms ease, background-color 140ms ease, box-shadow 140ms ease",
+          backgroundColor: resolved.backgroundColor,
+          color: resolved.color,
+          border: resolved.border,
+          boxShadow: resolved.boxShadow,
         });
-      }
-
-      for (const btn of document.querySelectorAll("[data-btn-mode]")) {
-        btn.addEventListener("click", () => {
-          btnMode = btn.dataset.btnMode;
-          for (const el of document.querySelectorAll("[data-btn-mode]")) {
-            el.setAttribute("aria-pressed", String(el === btn));
-          }
-          renderPreviewButton();
+        Object.assign(previewBadge.style, {
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: resolved.badgePx + "px",
+          height: resolved.badgePx + "px",
+          borderRadius: btnShape === "pill" ? "9999px" : "8px",
+          backgroundColor: resolved.logoBadgeBackground,
+          border: "1px solid " + resolved.logoBadgeBorder,
+          flexShrink: "0",
         });
-      }
-
-      for (const btn of document.querySelectorAll("[data-btn-theme]")) {
-        btn.addEventListener("click", () => {
-          btnTheme = btn.dataset.btnTheme;
-          for (const el of document.querySelectorAll("[data-btn-theme]")) {
-            el.setAttribute("aria-pressed", String(el === btn));
-          }
-          renderPreviewButton();
+        mountOfficialXoSvg(previewBadge, {
+          variant: resolved.logoTone,
+          size: resolved.iconSizePx,
         });
       }
 
@@ -1402,10 +1460,40 @@ const xelorra = new XelorraClient({
         });
       }
 
+      for (const btn of document.querySelectorAll("[data-btn-size]")) {
+        btn.addEventListener("click", () => {
+          btnSize = btn.dataset.btnSize;
+          for (const el of document.querySelectorAll("[data-btn-size]")) {
+            el.setAttribute("aria-pressed", String(el === btn));
+          }
+          renderPreviewButton();
+        });
+      }
+
+      for (const btn of document.querySelectorAll("[data-btn-shape]")) {
+        btn.addEventListener("click", () => {
+          btnShape = btn.dataset.btnShape;
+          for (const el of document.querySelectorAll("[data-btn-shape]")) {
+            el.setAttribute("aria-pressed", String(el === btn));
+          }
+          renderPreviewButton();
+        });
+      }
+
+      for (const btn of document.querySelectorAll("[data-btn-ux]")) {
+        btn.addEventListener("click", () => {
+          btnUxMode = btn.dataset.btnUx;
+          for (const el of document.querySelectorAll("[data-btn-ux]")) {
+            el.setAttribute("aria-pressed", String(el === btn));
+          }
+          renderPreviewButton();
+        });
+      }
+
       previewBtn.addEventListener("click", () => {
         previewStatus.textContent =
-          btnMode === "signup"
-            ? "Calls client.signUp() with prompt=create and PKCE S256."
+          btnUxMode === "popup"
+            ? "Calls client.loginWithPopup() with response_mode=web_message&display=popup + PKCE S256."
             : "Calls client.loginWithRedirect() with PKCE S256.";
       });
 
